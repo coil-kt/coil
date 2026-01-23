@@ -39,6 +39,23 @@ final class coil3.gif/AnimatedSkiaImage : coil3/Image, kotlin/AutoCloseable { //
     final fun stop() // coil3.gif/AnimatedSkiaImage.stop|stop(){}[0]
 }
 
+final class coil3.gif/AnimatedSkiaImageDecoder : coil3.decode/Decoder { // coil3.gif/AnimatedSkiaImageDecoder|null[0]
+    constructor <init>(coil3.decode/ImageSource, coil3.request/Options, kotlin/Int, kotlin.time/TimeSource) // coil3.gif/AnimatedSkiaImageDecoder.<init>|<init>(coil3.decode.ImageSource;coil3.request.Options;kotlin.Int;kotlin.time.TimeSource){}[0]
+
+    final suspend fun decode(): coil3.decode/DecodeResult // coil3.gif/AnimatedSkiaImageDecoder.decode|decode(){}[0]
+
+    final class Factory : coil3.decode/Decoder.Factory { // coil3.gif/AnimatedSkiaImageDecoder.Factory|null[0]
+        constructor <init>(kotlin/Int = ..., kotlin.time/TimeSource = ...) // coil3.gif/AnimatedSkiaImageDecoder.Factory.<init>|<init>(kotlin.Int;kotlin.time.TimeSource){}[0]
+
+        final fun create(coil3.fetch/SourceFetchResult, coil3.request/Options, coil3/ImageLoader): coil3.decode/Decoder? // coil3.gif/AnimatedSkiaImageDecoder.Factory.create|create(coil3.fetch.SourceFetchResult;coil3.request.Options;coil3.ImageLoader){}[0]
+
+        final object Companion { // coil3.gif/AnimatedSkiaImageDecoder.Factory.Companion|null[0]
+            final const val DEFAULT_BUFFERED_FRAMES_COUNT // coil3.gif/AnimatedSkiaImageDecoder.Factory.Companion.DEFAULT_BUFFERED_FRAMES_COUNT|{}DEFAULT_BUFFERED_FRAMES_COUNT[0]
+                final fun <get-DEFAULT_BUFFERED_FRAMES_COUNT>(): kotlin/Int // coil3.gif/AnimatedSkiaImageDecoder.Factory.Companion.DEFAULT_BUFFERED_FRAMES_COUNT.<get-DEFAULT_BUFFERED_FRAMES_COUNT>|<get-DEFAULT_BUFFERED_FRAMES_COUNT>(){}[0]
+        }
+    }
+}
+
 final object coil3.gif/AnimatedImageDecoderUtils { // coil3.gif/AnimatedImageDecoderUtils|null[0]
     final const val ENCODED_LOOP_COUNT // coil3.gif/AnimatedImageDecoderUtils.ENCODED_LOOP_COUNT|{}ENCODED_LOOP_COUNT[0]
         final fun <get-ENCODED_LOOP_COUNT>(): kotlin/Int // coil3.gif/AnimatedImageDecoderUtils.ENCODED_LOOP_COUNT.<get-ENCODED_LOOP_COUNT>|<get-ENCODED_LOOP_COUNT>(){}[0]
@@ -81,3 +98,4 @@ final fun (coil3.request/ImageRequest.Builder).coil3.gif/onAnimationEnd(kotlin/F
 final fun (coil3.request/ImageRequest.Builder).coil3.gif/onAnimationStart(kotlin/Function0<kotlin/Unit>?): coil3.request/ImageRequest.Builder // coil3.gif/onAnimationStart|onAnimationStart@coil3.request.ImageRequest.Builder(kotlin.Function0<kotlin.Unit>?){}[0]
 final fun (coil3.request/ImageRequest.Builder).coil3.gif/repeatCount(kotlin/Int): coil3.request/ImageRequest.Builder // coil3.gif/repeatCount|repeatCount@coil3.request.ImageRequest.Builder(kotlin.Int){}[0]
 final fun (coil3/ImageLoader.Builder).coil3.gif/repeatCount(kotlin/Int): coil3/ImageLoader.Builder // coil3.gif/repeatCount|repeatCount@coil3.ImageLoader.Builder(kotlin.Int){}[0]
+final fun coil3.gif/AnimatedImageDecoderFactory(): coil3.decode/Decoder.Factory // coil3.gif/AnimatedImageDecoderFactory|AnimatedImageDecoderFactory(){}[0]
