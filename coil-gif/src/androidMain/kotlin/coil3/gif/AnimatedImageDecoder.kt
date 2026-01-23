@@ -16,11 +16,11 @@ import coil3.decode.Decoder
 import coil3.decode.ImageSource
 import coil3.decode.toImageDecoderSourceOrNull
 import coil3.fetch.SourceFetchResult
+import coil3.gif.AnimatedImageDecoderUtils.ENCODED_LOOP_COUNT as SHARED_ENCODED_LOOP_COUNT
 import coil3.gif.internal.animatable2CallbackOf
 import coil3.gif.internal.asPostProcessor
 import coil3.gif.internal.maybeWrapImageSourceToRewriteFrameDelay
 import coil3.gif.internal.squashToDirectByteBuffer
-import coil3.request.ImageRequest
 import coil3.request.Options
 import coil3.request.allowRgb565
 import coil3.request.bitmapConfig
@@ -55,7 +55,6 @@ class AnimatedImageDecoder(
 
     override suspend fun decode(): DecodeResult {
         var isSampled = false
-
         val drawable = runInterruptible {
             maybeWrapImageSourceToRewriteFrameDelay(source, enforceMinimumFrameDelay).use { source ->
                 val imageSource = source.toImageDecoderSourceOrNull(options, animated = true)
@@ -125,7 +124,7 @@ class AnimatedImageDecoder(
             return baseDrawable
         }
 
-        if (options.repeatCount != ENCODED_LOOP_COUNT) {
+        if (options.repeatCount != SHARED_ENCODED_LOOP_COUNT) {
             baseDrawable.repeatCount = options.repeatCount
         }
 
@@ -165,10 +164,13 @@ class AnimatedImageDecoder(
     }
 
     companion object {
-        /**
-         * Pass this to [ImageRequest.Builder.repeatCount] to repeat according to encoded
-         * LoopCount metadata.
-         */
-        const val ENCODED_LOOP_COUNT = -2
+        @Deprecated(
+            message = "Replace with `AnimatedImageDecoderUtils.ENCODED_LOOP_COUNT`.",
+            replaceWith = ReplaceWith(
+                expression = "ENCODED_LOOP_COUNT",
+                imports = ["coil3.gif.AnimatedImageDecoderUtils.ENCODED_LOOP_COUNT"],
+            ),
+        )
+        const val ENCODED_LOOP_COUNT = SHARED_ENCODED_LOOP_COUNT
     }
 }

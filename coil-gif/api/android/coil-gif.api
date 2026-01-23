@@ -16,6 +16,12 @@ public final class coil3/gif/AnimatedImageDecoder$Factory : coil3/decode/Decoder
 	public fun create (Lcoil3/fetch/SourceFetchResult;Lcoil3/request/Options;Lcoil3/ImageLoader;)Lcoil3/decode/Decoder;
 }
 
+public final class coil3/gif/AnimatedImageDecoderUtils {
+	public static final field ENCODED_LOOP_COUNT I
+	public static final field INSTANCE Lcoil3/gif/AnimatedImageDecoderUtils;
+	public static final field REPEAT_INFINITE I
+}
+
 public abstract interface class coil3/gif/AnimatedTransformation {
 	public abstract fun transform (Landroid/graphics/Canvas;)Lcoil3/gif/PixelOpacity;
 }

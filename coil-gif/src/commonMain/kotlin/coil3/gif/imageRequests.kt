@@ -1,40 +1,33 @@
 package coil3.gif
 
-import android.graphics.ImageDecoder
-import android.graphics.drawable.AnimatedImageDrawable
-import android.graphics.drawable.Drawable
-import android.os.Build.VERSION.SDK_INT
 import coil3.Extras
 import coil3.ImageLoader
 import coil3.annotation.ExperimentalCoilApi
 import coil3.getExtra
-import coil3.gif.AnimatedImageDecoder.Companion.ENCODED_LOOP_COUNT
-import coil3.gif.MovieDrawable.Companion.REPEAT_INFINITE
+import coil3.gif.AnimatedImageDecoderUtils.ENCODED_LOOP_COUNT
+import coil3.gif.AnimatedImageDecoderUtils.REPEAT_INFINITE
 import coil3.request.ImageRequest
 import coil3.request.Options
 
 /**
- * Set the number of times to repeat the animation if the result is an animated [Drawable].
+ * Set the number of times to repeat the animation if the result is an animated image.
  *
- * @see MovieDrawable.setRepeatCount
- * @see AnimatedImageDrawable.setRepeatCount
+ * A value of 0 plays the animation once, a positive value repeats it that many times after its
+ * first iteration, [REPEAT_INFINITE] repeats it indefinitely, and [ENCODED_LOOP_COUNT] uses the
+ * file's encoded repeat count (see its docs for details).
  */
 fun ImageRequest.Builder.repeatCount(repeatCount: Int) = apply {
-    if (SDK_INT >= 28) {
-        require(repeatCount >= ENCODED_LOOP_COUNT) { "Invalid repeatCount: $repeatCount" }
-    } else {
-        require(repeatCount >= REPEAT_INFINITE) { "Invalid repeatCount: $repeatCount" }
-    }
+    validateRepeatCount(repeatCount)
     extras[repeatCountKey] = repeatCount
 }
 
 fun ImageLoader.Builder.repeatCount(repeatCount: Int) = apply {
-    if (SDK_INT >= 28) {
-        require(repeatCount >= ENCODED_LOOP_COUNT) { "Invalid repeatCount: $repeatCount" }
-    } else {
-        require(repeatCount >= REPEAT_INFINITE) { "Invalid repeatCount: $repeatCount" }
-    }
+    validateRepeatCount(repeatCount)
     extras[repeatCountKey] = repeatCount
+}
+
+private fun validateRepeatCount(repeatCount: Int) {
+    require(repeatCount >= ENCODED_LOOP_COUNT) { "Invalid repeatCount: $repeatCount" }
 }
 
 val ImageRequest.repeatCount: Int
@@ -49,10 +42,7 @@ val Extras.Key.Companion.repeatCount: Extras.Key<Int>
 private val repeatCountKey = Extras.Key(default = REPEAT_INFINITE)
 
 /**
- * Set the [AnimatedTransformation] that will be applied to the result if it is an animated [Drawable].
- *
- * @see MovieDrawable.setAnimatedTransformation
- * @see ImageDecoder.setPostProcessor
+ * Set the [AnimatedTransformation] that will be applied to the result if it is an animated image.
  */
 @ExperimentalCoilApi
 fun ImageRequest.Builder.animatedTransformation(
@@ -76,7 +66,7 @@ val Extras.Key.Companion.animatedTransformation: Extras.Key<AnimatedTransformati
 private val animatedTransformationKey = Extras.Key<AnimatedTransformation?>(default = null)
 
 /**
- * Set the callback to be invoked at the start of the animation if the result is an animated [Drawable].
+ * Set the callback to be invoked at the start of the animation if the result is an animated image.
  */
 fun ImageRequest.Builder.onAnimationStart(callback: (() -> Unit)?) = apply {
     extras[animationStartCallbackKey] = callback
@@ -94,7 +84,7 @@ val Extras.Key.Companion.animationStartCallback: Extras.Key<(() -> Unit)?>
 private val animationStartCallbackKey = Extras.Key<(() -> Unit)?>(default = null)
 
 /**
- * Set the callback to be invoked at the end of the animation if the result is an animated [Drawable].
+ * Set the callback to be invoked at the end of the animation if the result is an animated image.
  */
 fun ImageRequest.Builder.onAnimationEnd(callback: (() -> Unit)?) = apply {
     extras[animationEndCallbackKey] = callback
