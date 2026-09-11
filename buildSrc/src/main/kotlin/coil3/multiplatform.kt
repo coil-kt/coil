@@ -1,7 +1,6 @@
 package coil3
 
 import org.gradle.api.Project
-import org.gradle.api.provider.Provider
 import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.withType
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
@@ -15,7 +14,6 @@ import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest
 import org.jetbrains.kotlin.konan.target.Family
 
 fun Project.addAllMultiplatformTargets(
-    skikoVersion: Provider<String>,
     enableWasm: Boolean = true,
     enableNativeLinux: Boolean = true,
 ) {
@@ -98,25 +96,25 @@ fun Project.addAllMultiplatformTargets(
             if (enableNativeLinux) {
                 linuxX64()
                 linuxArm64()
-            }
 
-            if (System.getProperty("os.name").startsWith("Windows")) {
-                targets.withType<KotlinNativeTarget>().configureEach {
-                    if (konanTarget.family == Family.LINUX) {
-                        // Skip linking Linux test binaries as well as running them on Windows.
-                        binaries.withType<TestExecutable>().configureEach {
-                            linkTaskProvider.configure { enabled = false }
-                        }
-                        val linuxTargetName = name
-                        tasks.withType<KotlinNativeTest>().configureEach {
-                            if (targetName == linuxTargetName) enabled = false
+                if (System.getProperty("os.name").startsWith("Windows")) {
+                    targets.withType<KotlinNativeTarget>().configureEach {
+                        if (konanTarget.family == Family.LINUX) {
+                            // Skip linking Linux test binaries as well as running them on Windows.
+                            binaries.withType<TestExecutable>().configureEach {
+                                linkTaskProvider.configure { enabled = false }
+                            }
+                            val linuxTargetName = name
+                            tasks.withType<KotlinNativeTest>().configureEach {
+                                if (targetName == linuxTargetName) enabled = false
+                            }
                         }
                     }
                 }
             }
         }
 
-        createSkikoWasmJsRuntimeDependency(skikoVersion)
+        createSkikoWasmJsRuntimeDependency()
     }
 }
 
