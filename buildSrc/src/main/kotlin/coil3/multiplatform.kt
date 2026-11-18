@@ -96,18 +96,18 @@ fun Project.addAllMultiplatformTargets(
             if (enableNativeLinux) {
                 linuxX64()
                 linuxArm64()
+            }
 
-                if (System.getProperty("os.name").startsWith("Windows")) {
-                    targets.withType<KotlinNativeTarget>().configureEach {
-                        if (konanTarget.family == Family.LINUX) {
-                            // Skip linking Linux test binaries as well as running them on Windows.
-                            binaries.withType<TestExecutable>().configureEach {
-                                linkTaskProvider.configure { enabled = false }
-                            }
-                            val linuxTargetName = name
-                            tasks.withType<KotlinNativeTest>().configureEach {
-                                if (targetName == linuxTargetName) enabled = false
-                            }
+            if (System.getProperty("os.name").startsWith("Windows")) {
+                targets.withType<KotlinNativeTarget>().configureEach {
+                    if (konanTarget.family == Family.LINUX) {
+                        // Skip linking Linux test binaries as well as running them on Windows.
+                        binaries.withType<TestExecutable>().configureEach {
+                            linkTaskProvider.configure { enabled = false }
+                        }
+                        val linuxTargetName = name
+                        tasks.withType<KotlinNativeTest>().configureEach {
+                            if (targetName == linuxTargetName) enabled = false
                         }
                     }
                 }
