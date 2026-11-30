@@ -22,6 +22,7 @@ import coil3.util.deleteContents
 import coil3.util.dispatcher
 import coil3.util.forEachIndices
 import coil3.util.ioCoroutineDispatcher
+import coil3.util.moveFile
 import kotlin.coroutines.CoroutineContext
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
@@ -167,18 +168,20 @@ internal class DiskLruCache(
     fun initialize(): Unit = synchronized(lock) {
         if (initialized) return
 
+        // A backup file exists only while the journal rewrite moves the temporary file.
+        if (fileSystem.exists(journalFileBackup)) {
+            if (fileSystem.exists(journalFileTmp)) {
+                // The temporary file is complete. If the move fell back to a copy, the journal
+                // can be partial, so use the temporary file.
+                fileSystem.moveFile(journalFileTmp, journalFile)
+            } else if (!fileSystem.exists(journalFile)) {
+                fileSystem.moveFile(journalFileBackup, journalFile)
+            }
+            fileSystem.delete(journalFileBackup)
+        }
+
         // If a temporary file exists, delete it.
         fileSystem.delete(journalFileTmp)
-
-        // If a backup file exists, use it instead.
-        if (fileSystem.exists(journalFileBackup)) {
-            // If journal file also exists just delete backup file.
-            if (fileSystem.exists(journalFile)) {
-                fileSystem.delete(journalFileBackup)
-            } else {
-                fileSystem.atomicMove(journalFileBackup, journalFile)
-            }
-        }
 
         // Prefer to pick up where we left off.
         if (fileSystem.exists(journalFile)) {
@@ -323,6 +326,10 @@ internal class DiskLruCache(
     private fun writeJournal(): Unit = synchronized(lock) {
         journalWriter?.close()
 
+        // Delete a backup that a failed rewrite left, because a backup must mean that the
+        // temporary file is complete. See initialize().
+        fileSystem.delete(journalFileBackup)
+
         fileSystem.write(journalFileTmp) {
             writeUtf8(MAGIC).writeByte('\n'.code)
             writeUtf8(VERSION).writeByte('\n'.code)
@@ -346,13 +353,15 @@ internal class DiskLruCache(
             }
         }
 
+        // Keep a backup while journal.tmp replaces the journal, because a move can be a copy that
+        // a crash interrupts. If no journal exists, an empty backup marks journal.tmp as complete.
         if (fileSystem.exists(journalFile)) {
-            fileSystem.atomicMove(journalFile, journalFileBackup)
-            fileSystem.atomicMove(journalFileTmp, journalFile)
-            fileSystem.delete(journalFileBackup)
+            fileSystem.moveFile(journalFile, journalFileBackup)
         } else {
-            fileSystem.atomicMove(journalFileTmp, journalFile)
+            fileSystem.write(journalFileBackup) {}
         }
+        fileSystem.moveFile(journalFileTmp, journalFile)
+        fileSystem.delete(journalFileBackup)
 
         journalWriter = newJournalWriter()
         operationsSinceRewrite = 0
@@ -462,7 +471,7 @@ internal class DiskLruCache(
                 val dirty = entry.dirtyFiles[i]
                 val clean = entry.cleanFiles[i]
                 if (fileSystem.exists(dirty)) {
-                    fileSystem.atomicMove(dirty, clean)
+                    fileSystem.moveFile(dirty, clean)
                 } else {
                     // Ensure every entry is complete.
                     fileSystem.createFile(entry.cleanFiles[i])
