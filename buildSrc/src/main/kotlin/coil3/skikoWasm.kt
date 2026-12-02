@@ -9,6 +9,7 @@ import org.gradle.api.attributes.Attribute
 import org.gradle.api.attributes.Usage
 import org.gradle.api.file.DuplicatesStrategy
 import org.gradle.api.tasks.Sync
+import org.gradle.jvm.tasks.Jar
 import org.gradle.kotlin.dsl.findByType
 import org.gradle.kotlin.dsl.register
 import org.gradle.kotlin.dsl.support.uppercaseFirstChar
@@ -56,6 +57,15 @@ private fun KotlinJsIrTarget.configureSkikoWebRuntime() {
         from(skikoRuntimeFiles)
         into(unpackedRuntimeDir)
         duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    }
+
+    if (wasmTargetType != null) {
+        // Preserve the runtime files for consumers that extract them from the published Wasm KLIB.
+        project.tasks.named(artifactsTaskName, Jar::class.java).configure {
+            from(unpackRuntime) {
+                exclude("META-INF/**")
+            }
+        }
     }
 
     compilations.configureEach {
