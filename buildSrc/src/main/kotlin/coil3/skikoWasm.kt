@@ -59,7 +59,7 @@ private fun KotlinJsIrTarget.configureSkikoWebRuntime() {
         duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     }
 
-    if (wasmTargetType != null) {
+    if (wasmTargetType != null && project.path == ":coil-core") {
         // Preserve the runtime files for consumers that extract them from the published Wasm KLIB.
         project.tasks.named(artifactsTaskName, Jar::class.java).configure {
             from(unpackRuntime) {
