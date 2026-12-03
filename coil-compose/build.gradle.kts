@@ -9,7 +9,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-addAllMultiplatformTargets(enableNativeLinux = false)
+addAllMultiplatformTargets(enableNativeLinux = false, enableTvos = false)
 multiplatformAndroidLibrary(name = "coil3.compose.singleton") {
     androidResources {
         enable = true
