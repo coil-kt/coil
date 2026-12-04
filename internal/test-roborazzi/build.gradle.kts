@@ -10,7 +10,7 @@ plugins {
     id("io.github.takahirom.roborazzi")
 }
 
-addAllMultiplatformTargets(enableNativeLinux = false)
+addAllMultiplatformTargets(enableNativeLinux = false, enableTvos = false)
 multiplatformAndroidLibrary(name = "coil3.test.roborazzi") {
     androidResources {
         enable = true

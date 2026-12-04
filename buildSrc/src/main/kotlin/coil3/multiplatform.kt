@@ -16,6 +16,7 @@ import org.jetbrains.kotlin.konan.target.Family
 fun Project.addAllMultiplatformTargets(
     enableWasm: Boolean = true,
     enableNativeLinux: Boolean = true,
+    enableTvos: Boolean = true,
 ) {
     plugins.withId("org.jetbrains.kotlin.multiplatform") {
         extensions.configure<KotlinMultiplatformExtension> {
@@ -90,6 +91,11 @@ fun Project.addAllMultiplatformTargets(
 
             iosArm64()
             iosSimulatorArm64()
+
+            if (enableTvos) {
+                tvosArm64()
+                tvosSimulatorArm64()
+            }
 
             macosArm64()
 

@@ -11,7 +11,7 @@ plugins {
     id("androidx.baselineprofile.consumer")
 }
 
-addAllMultiplatformTargets(enableNativeLinux = false)
+addAllMultiplatformTargets(enableNativeLinux = false, enableTvos = false)
 multiplatformAndroidLibrary(name = "coil3.compose.core") {
     androidResources {
         enable = true

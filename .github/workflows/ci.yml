@@ -79,7 +79,7 @@ jobs:
                   cache-overwrite-existing: true
 
             - name: Unit tests
-              run: ./gradlew iosSimulatorArm64Test macosArm64Test
+              run: ./gradlew iosSimulatorArm64Test tvosSimulatorArm64Test macosArm64Test
 
     instrumentation-tests:
         name: Instrumentation tests
