@@ -3,7 +3,6 @@ package coil3.decode
 import coil3.Bitmap
 import coil3.BitmapImage
 import coil3.ImageLoader
-import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.transformations
@@ -169,7 +168,7 @@ class ImageSizeExtractionTest {
                 .build()
 
             val result = imageLoader.execute(request)
-            assertIs<SuccessResult>(result, (result as? ErrorResult)?.throwable?.stackTraceToString())
+            assertIs<SuccessResult>(result)
             assertIs<BitmapImage>(result.image).bitmap.use { bitmap ->
                 assertEquals(Color.RED, bitmap.getColor(0, 0))
             }
