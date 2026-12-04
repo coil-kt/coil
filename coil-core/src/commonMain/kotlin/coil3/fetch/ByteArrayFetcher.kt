@@ -14,7 +14,7 @@ internal class ByteArrayFetcher(
     override suspend fun fetch(): FetchResult {
         return SourceFetchResult(
             source = ImageSource(
-                source = Buffer().apply { write(byteArray) },
+                source = Buffer().write(byteArray),
                 fileSystem = options.fileSystem,
             ),
             mimeType = null,

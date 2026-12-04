@@ -3,6 +3,7 @@ on:
     push:
         branches:
             - main
+            - colin/macos-unit-test-build-cache
     pull_request:
 concurrency:
     # Limit concurrency to 1 for PRs. 'main' concurrency isn't limited.
