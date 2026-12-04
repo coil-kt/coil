@@ -7,14 +7,17 @@ import com.diffplug.gradle.spotless.SpotlessExtension
 import dev.drewhamilton.poko.gradle.PokoPluginExtension
 import org.jetbrains.kotlin.compose.compiler.gradle.ComposeCompilerGradlePluginExtension
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.jetbrains.kotlin.gradle.dsl.KotlinProjectExtension
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 import org.jetbrains.kotlin.gradle.dsl.abi.BinariesSource
 import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
+import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 import org.jetbrains.kotlin.gradle.targets.js.testing.KotlinJsTest
 import org.jetbrains.kotlin.gradle.tasks.IncrementalSyncTask
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
+import org.jetbrains.kotlin.konan.target.HostManager
 
 buildscript {
     repositories {
@@ -64,6 +67,14 @@ val jsWasmTestService = gradle.sharedServices.registerIfAbsent(
     }
 }
 
+val isXcode272 = providers.exec {
+    commandLine("/usr/bin/xcodebuild", "-version")
+    isIgnoreExitValue = true
+}.standardOutput.asText.map { output ->
+    val version = output.substringBefore('\n').removePrefix("Xcode ")
+    version == "27.2" || version.startsWith("27.2.")
+}
+
 allprojects {
     repositories {
         google()
@@ -93,6 +104,23 @@ allprojects {
     tasks.withType<KotlinCompile>().configureEach {
         compilerOptions.apiVersion = KotlinVersion.KOTLIN_2_3
         compilerOptions.languageVersion = KotlinVersion.KOTLIN_2_3
+    }
+
+    plugins.withId("org.jetbrains.kotlin.multiplatform") {
+        if (!HostManager.hostIsMac) return@withId
+        extensions.configure<KotlinMultiplatformExtension> {
+            targets.withType<KotlinNativeTarget>().configureEach {
+                if (!konanTarget.family.isAppleFamily) return@configureEach
+
+                binaries.configureEach {
+                    if (debuggable && isXcode272.get()) {
+                        // Use a locally built cache to avoid Xcode 27.2 dSYM warnings.
+                        // https://youtrack.jetbrains.com/issue/KT-90461
+                        binaryOption("perFileCacheForStdlib", "false")
+                    }
+                }
+            }
+        }
     }
 
     // Uninstall test APKs after running instrumentation tests.
