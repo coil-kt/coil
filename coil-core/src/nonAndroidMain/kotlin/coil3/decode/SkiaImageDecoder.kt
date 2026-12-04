@@ -4,6 +4,7 @@ import coil3.ImageLoader
 import coil3.asImage
 import coil3.fetch.SourceFetchResult
 import coil3.request.Options
+import coil3.request.transformations
 import coil3.util.makeFromImage
 import okio.use
 import org.jetbrains.skia.Bitmap
@@ -41,7 +42,9 @@ internal fun decodeBitmapSync(options: Options, bytes: ByteArray): DecodeResult 
     val bitmap: Bitmap
     try {
         bitmap = Bitmap.makeFromImage(image, options)
-        bitmap.setImmutable()
+        if (options.transformations.isEmpty()) {
+            bitmap.setImmutable()
+        }
         isSampled = bitmap.width < image.width || bitmap.height < image.height
     } finally {
         image.close()

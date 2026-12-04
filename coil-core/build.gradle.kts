@@ -1,5 +1,6 @@
 import coil3.addAllMultiplatformTargets
 import coil3.multiplatformAndroidLibrary
+import coil3.skikoAwtRuntimeDependency
 
 plugins {
     id("com.android.kotlin.multiplatform.library")
@@ -33,6 +34,11 @@ kotlin {
             dependencies {
                 implementation(projects.internal.testUtils)
                 implementation(libs.bundles.test.common)
+            }
+        }
+        jvmTest {
+            dependencies {
+                runtimeOnly(skikoAwtRuntimeDependency())
             }
         }
         named("nonAndroidMain") {
