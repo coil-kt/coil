@@ -3,6 +3,7 @@ on:
     push:
         branches:
             - main
+            - colin/macos-unit-test-build-cache
     pull_request:
 concurrency:
     # Limit concurrency to 1 for PRs. 'main' concurrency isn't limited.
@@ -77,6 +78,7 @@ jobs:
               timeout-minutes: 5
               with:
                   cache-overwrite-existing: true
+                  cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/colin/macos-unit-test-build-cache' }}
 
             - name: Unit tests
               run: ./gradlew --build-cache iosSimulatorArm64Test tvosSimulatorArm64Test macosArm64Test
