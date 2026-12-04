@@ -1,10 +1,24 @@
 package coil3.decode
 
+import coil3.Bitmap
+import coil3.BitmapImage
+import coil3.ImageLoader
+import coil3.request.ErrorResult
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.transformations
+import coil3.size.Size
+import coil3.test.utils.context
+import coil3.transform.Transformation
 import coil3.util.IntPair
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 import okio.ByteString.Companion.decodeBase64
+import org.jetbrains.skia.Color
 import org.jetbrains.skia.impl.use
 
 class ImageSizeExtractionTest {
@@ -130,10 +144,37 @@ class ImageSizeExtractionTest {
 
     @Test
     fun testDecodeImageAsync() = runTest {
-        decodeImageAsync(bmp.copyOf(), 11, 11).use { bitmap ->
+        decodeImageAsync(bmp.copyOf(), 11, 11, immutable = true).use { bitmap ->
             assertEquals(11, bitmap.width)
             assertEquals(11, bitmap.height)
+            assertTrue(bitmap.isImmutable)
         }
         assertEquals(IntPair(11, 11), getOriginalSize(bmp))
+    }
+
+    @Test
+    fun testTransformationCanModifyDecodedBitmap() = runTest {
+        val imageLoader = ImageLoader(context)
+        try {
+            val request = ImageRequest.Builder(context)
+                .data(png)
+                .transformations(object : Transformation() {
+                    override val cacheKey = "eraseRed"
+
+                    override suspend fun transform(input: Bitmap, size: Size): Bitmap {
+                        assertFalse(input.isImmutable)
+                        return input.erase(Color.RED)
+                    }
+                })
+                .build()
+
+            val result = imageLoader.execute(request)
+            assertIs<SuccessResult>(result, (result as? ErrorResult)?.throwable?.stackTraceToString())
+            assertIs<BitmapImage>(result.image).bitmap.use { bitmap ->
+                assertEquals(Color.RED, bitmap.getColor(0, 0))
+            }
+        } finally {
+            imageLoader.shutdown()
+        }
     }
 }

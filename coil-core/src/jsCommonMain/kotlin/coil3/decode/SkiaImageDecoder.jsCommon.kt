@@ -3,11 +3,11 @@ package coil3.decode
 import coil3.asImage
 import coil3.request.Options
 import coil3.request.maxBitmapSize
+import coil3.request.transformations
 import coil3.size.Precision
 import coil3.util.IntPair
 import coil3.util.component1
 import coil3.util.component2
-import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.impl.use
 
@@ -40,7 +40,12 @@ internal actual suspend fun decodeBitmap(
     val outWidth = (multiplier * srcWidth).toInt()
     val outHeight = (multiplier * srcHeight).toInt()
 
-    val bitmap: Bitmap = decodeImageAsync(bytes, outWidth, outHeight)
+    val bitmap = decodeImageAsync(
+        bytes = bytes,
+        width = outWidth,
+        height = outHeight,
+        immutable = options.transformations.isEmpty(),
+    )
 
     return DecodeResult(
         image = bitmap.asImage(),

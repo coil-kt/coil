@@ -147,6 +147,7 @@ internal suspend fun decodeImageAsync(
     bytes: ByteArray,
     width: Int,
     height: Int,
+    immutable: Boolean,
 ): Bitmap {
     // async decodes an image to a bitmap on a special web worker. doesn't block UI thread :)
     val webBitmap = decodeBytesToBitmap(bytes, width, height)
@@ -163,7 +164,9 @@ internal suspend fun decodeImageAsync(
         if (!bitmap.installPixelsFromArrayBuffer(imageInfo, webBitmap, imageInfo.minRowBytes)) {
             error("Failed to install pixels from ArrayBuffer.")
         }
-        bitmap.setImmutable()
+        if (immutable) {
+            bitmap.setImmutable()
+        }
         return bitmap
     } catch (throwable: Throwable) {
         bitmap.close()
