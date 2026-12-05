@@ -21,10 +21,48 @@ import okio.FileNotFoundException
 import okio.FileSystem
 import okio.IOException
 import okio.Path
+import okio.buffer
+import okio.use
 
 internal expect fun defaultFileSystem(): FileSystem
 
 internal expect fun FileSystem.remainingFreeSpaceBytes(directory: Path): Long
+
+/** Return true if this exception means that the file system can't move a file atomically. */
+internal expect fun IOException.isAtomicMoveNotSupported(): Boolean
+
+/**
+ * Move [source] to [target], replacing [target] if it exists.
+ *
+ * Use an atomic move if the file system supports it. Else copy [source] to [target] and delete
+ * [source]. For example, Windows can redirect the files of an MSIX app to another volume, where
+ * an atomic move is not possible.
+ */
+internal fun FileSystem.moveFile(source: Path, target: Path) {
+    try {
+        atomicMove(source, target)
+        return
+    } catch (e: IOException) {
+        if (!e.isAtomicMoveNotSupported()) throw e
+    }
+
+    source(source).use { input ->
+        // If the target can't be opened, it is not changed.
+        val output = sink(target)
+        try {
+            output.buffer().use { it.writeAll(input) }
+        } catch (e: IOException) {
+            // The target is truncated or partially written. Delete it so that it isn't read as valid.
+            try {
+                delete(target)
+            } catch (deleteError: IOException) {
+                e.addSuppressed(deleteError)
+            }
+            throw e
+        }
+    }
+    delete(source)
+}
 
 /** Create a new empty file. */
 internal fun FileSystem.createFile(file: Path, mustCreate: Boolean = false) {
