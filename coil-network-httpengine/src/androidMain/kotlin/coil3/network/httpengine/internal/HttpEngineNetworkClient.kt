@@ -3,7 +3,7 @@ package coil3.network.httpengine.internal
 import android.net.http.HttpEngine
 import android.net.http.UploadDataProvider
 import android.net.http.UploadDataSink
-import androidx.annotation.RequiresApi
+import androidx.annotation.RequiresExtension
 import coil3.network.NetworkClient
 import coil3.network.NetworkRequest
 import coil3.network.NetworkResponse
@@ -18,7 +18,7 @@ import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okio.Buffer
 
-@RequiresApi(34)
+@RequiresExtension(extension = 31, version = 7)
 internal class HttpEngineNetworkClient(
     private val httpEngine: HttpEngine,
     private val executor: Executor = Dispatchers.IO.asExecutor(),
@@ -97,7 +97,7 @@ internal class HttpEngineNetworkClient(
     }
 }
 
-@RequiresApi(34)
+@RequiresExtension(extension = 31, version = 7)
 private class BufferUploadDataProvider(
     private val data: Buffer,
 ) : UploadDataProvider() {

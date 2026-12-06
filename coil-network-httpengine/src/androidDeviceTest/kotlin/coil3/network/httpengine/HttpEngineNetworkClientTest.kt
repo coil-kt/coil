@@ -1,7 +1,6 @@
 package coil3.network.httpengine
 
 import android.net.http.HttpEngine
-import androidx.test.filters.SdkSuppress
 import coil3.network.NetworkHeaders
 import coil3.network.NetworkRequest
 import coil3.network.NetworkRequestBody
@@ -41,9 +40,13 @@ import okio.Path.Companion.toOkioPath
 import okio.Path.Companion.toPath
 import okio.buffer
 import okio.fakefilesystem.FakeFileSystem
+import org.junit.Rule
+import org.junit.rules.TestRule
 
-@SdkSuppress(minSdkVersion = 34)
 class HttpEngineNetworkClientTest {
+
+    @get:Rule
+    val requiresHttpEngine: TestRule = HttpEngineTestRule()
 
     @Test
     fun requestAndResponseTimestampsUseClock() = runTest {

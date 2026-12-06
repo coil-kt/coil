@@ -2,7 +2,6 @@ package coil3.network.httpengine
 
 import android.net.http.HttpEngine
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.filters.SdkSuppress
 import coil3.network.ConcurrentRequestStrategy
 import coil3.network.NetworkFetcher
 import coil3.request.Options
@@ -16,20 +15,26 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
 import okio.ByteString
+import org.junit.Rule
+import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
-@SdkSuppress(minSdkVersion = 34)
 class HttpEngineNetworkFetcherTest : AbstractNetworkFetcherTest() {
 
+    @get:Rule
+    val requiresHttpEngine: TestRule = HttpEngineTestRule()
+
     private lateinit var server: MockWebServer
-    private lateinit var engine: HttpEngine
+
+    // Let JUnit inspect the fields without resolving HttpEngine before the rule runs.
+    private lateinit var engine: Lazy<HttpEngine>
 
     @BeforeTest
     override fun before() {
         super.before()
         server = MockWebServer().apply { start() }
-        engine = HttpEngine.Builder(context).build()
+        engine = lazyOf(HttpEngine.Builder(context).build())
     }
 
     @AfterTest
@@ -38,7 +43,7 @@ class HttpEngineNetworkFetcherTest : AbstractNetworkFetcherTest() {
             super.after()
         } finally {
             try {
-                engine.shutdown()
+                engine.value.shutdown()
             } finally {
                 server.shutdown()
             }
@@ -57,7 +62,7 @@ class HttpEngineNetworkFetcherTest : AbstractNetworkFetcherTest() {
     ): NetworkFetcher {
         server.enqueue(MockResponse().setBody(Buffer().write(responseBody)))
         val factory = HttpEngineNetworkFetcherFactory(
-            httpEngine = engine,
+            httpEngine = engine.value,
             concurrentRequestStrategy = { concurrentRequestStrategy },
         )
         return assertIs(factory.create(url(path).toUri(), options, imageLoader))

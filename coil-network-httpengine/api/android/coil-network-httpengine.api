@@ -8,10 +8,15 @@ public final class coil3/network/httpengine/CrossOriginHttpEngineRedirectPolicy 
 public final class coil3/network/httpengine/HttpEngineNetworkFetcher {
 	public static final fun asNetworkClient (Landroid/net/http/HttpEngine;Ljava/util/concurrent/Executor;Lkotlin/time/Clock;Lcoil3/network/httpengine/HttpEngineRedirectPolicy;)Lcoil3/network/NetworkClient;
 	public static synthetic fun asNetworkClient$default (Landroid/net/http/HttpEngine;Ljava/util/concurrent/Executor;Lkotlin/time/Clock;Lcoil3/network/httpengine/HttpEngineRedirectPolicy;ILjava/lang/Object;)Lcoil3/network/NetworkClient;
+	public static final fun factory (Landroid/net/http/HttpEngine;Ljava/util/concurrent/Executor;Lkotlin/time/Clock;Lcoil3/network/httpengine/HttpEngineRedirectPolicy;)Lcoil3/fetch/Fetcher$Factory;
 	public static final fun factory (Landroid/net/http/HttpEngine;Ljava/util/concurrent/Executor;Lkotlin/time/Clock;Lcoil3/network/httpengine/HttpEngineRedirectPolicy;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;)Lcoil3/fetch/Fetcher$Factory;
+	public static final fun factory (Ljava/util/concurrent/Executor;Lkotlin/time/Clock;Lcoil3/network/httpengine/HttpEngineRedirectPolicy;)Lcoil3/fetch/Fetcher$Factory;
 	public static final fun factory (Ljava/util/concurrent/Executor;Lkotlin/time/Clock;Lcoil3/network/httpengine/HttpEngineRedirectPolicy;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;)Lcoil3/fetch/Fetcher$Factory;
+	public static synthetic fun factory$default (Landroid/net/http/HttpEngine;Ljava/util/concurrent/Executor;Lkotlin/time/Clock;Lcoil3/network/httpengine/HttpEngineRedirectPolicy;ILjava/lang/Object;)Lcoil3/fetch/Fetcher$Factory;
 	public static synthetic fun factory$default (Landroid/net/http/HttpEngine;Ljava/util/concurrent/Executor;Lkotlin/time/Clock;Lcoil3/network/httpengine/HttpEngineRedirectPolicy;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lcoil3/fetch/Fetcher$Factory;
+	public static synthetic fun factory$default (Ljava/util/concurrent/Executor;Lkotlin/time/Clock;Lcoil3/network/httpengine/HttpEngineRedirectPolicy;ILjava/lang/Object;)Lcoil3/fetch/Fetcher$Factory;
 	public static synthetic fun factory$default (Ljava/util/concurrent/Executor;Lkotlin/time/Clock;Lcoil3/network/httpengine/HttpEngineRedirectPolicy;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lcoil3/fetch/Fetcher$Factory;
+	public static final fun isHttpEngineAvailable (Lcoil3/util/CoilUtils;)Z
 }
 
 public abstract interface class coil3/network/httpengine/HttpEngineRedirectPolicy {

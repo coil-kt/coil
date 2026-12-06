@@ -8,7 +8,7 @@ To add support for fetching images from the network import **only one of the fol
 implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3") // Only available on Android/JVM.
 implementation("io.coil-kt.coil3:coil-network-ktor2:3.6.3")
 implementation("io.coil-kt.coil3:coil-network-ktor3:3.6.3")
-implementation("io.coil-kt.coil3:coil-network-httpengine:3.6.3") // Only available on Android API 34+.
+implementation("io.coil-kt.coil3:coil-network-httpengine:3.6.3") // Requires Android API 34+ or S SDK Extension 7+.
 ```
 
 If you use OkHttp or HttpEngine, that's it. Once imported, network URLs like `https://example.com/image.jpg` will automatically be supported. If you use Ktor, you need to add supported engines for each platform (see below).
@@ -60,16 +60,17 @@ val imageLoader = ImageLoader.Builder(context)
 
 ## Using HttpEngine with an ImageLoader
 
-To use `HttpEngine` on Android API 34 and newer, add `coil-network-httpengine` and register its fetcher in your `ImageLoader`:
+`HttpEngine` is available on Android API 34 and newer, and on API 31–33 with S SDK Extension 7 or newer. To use it, add `coil-network-httpengine` and register its fetcher in your `ImageLoader`.
 
 ```kotlin
-import android.os.Build.VERSION.SDK_INT
 import coil3.ImageLoader
 import coil3.network.httpengine.HttpEngineNetworkFetcherFactory
+import coil3.network.httpengine.isHttpEngineAvailable
+import coil3.util.CoilUtils
 
 val imageLoader = ImageLoader.Builder(context)
     .components {
-        if (SDK_INT >= 34) {
+        if (CoilUtils.isHttpEngineAvailable()) {
             add(HttpEngineNetworkFetcherFactory())
         }
     }

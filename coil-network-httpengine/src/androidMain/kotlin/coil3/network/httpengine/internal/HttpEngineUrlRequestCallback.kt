@@ -4,7 +4,7 @@ import android.net.http.CallbackException
 import android.net.http.HttpException
 import android.net.http.UrlRequest
 import android.net.http.UrlResponseInfo
-import androidx.annotation.RequiresApi
+import androidx.annotation.RequiresExtension
 import coil3.network.NetworkHeaders
 import coil3.network.NetworkRequest
 import coil3.network.NetworkResponse
@@ -24,7 +24,7 @@ import okio.FileSystem
 import okio.IOException
 import okio.Path
 
-@RequiresApi(34)
+@RequiresExtension(extension = 31, version = 7)
 internal class HttpEngineUrlRequestCallback(
     private val continuation: CancellableContinuation<NetworkResponse>,
     private val networkRequest: NetworkRequest,
@@ -112,7 +112,7 @@ internal class HttpEngineUrlRequestCallback(
     }
 }
 
-@RequiresApi(34)
+@RequiresExtension(extension = 31, version = 7)
 private class HttpEngineResponseBody(
     private val request: UrlRequest,
     private val executor: Executor,
