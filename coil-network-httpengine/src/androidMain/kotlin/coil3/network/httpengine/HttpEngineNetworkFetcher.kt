@@ -4,7 +4,11 @@ package coil3.network.httpengine
 
 import android.content.Context
 import android.net.http.HttpEngine
-import androidx.annotation.RequiresApi
+import android.os.Build.VERSION.SDK_INT
+import android.os.Build.VERSION_CODES
+import android.os.ext.SdkExtensions
+import androidx.annotation.ChecksSdkIntAtLeast
+import androidx.annotation.RequiresExtension
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.Uri
@@ -17,13 +21,29 @@ import coil3.network.NetworkFetcher
 import coil3.network.httpengine.internal.HttpEngineNetworkClient
 import coil3.network.internal.singleParameterLazy
 import coil3.request.Options
+import coil3.util.CoilUtils
 import java.util.concurrent.Executor
 import kotlin.time.Clock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 
 @JvmName("factory")
-@RequiresApi(34)
+@RequiresExtension(extension = 31, version = 7)
+fun HttpEngineNetworkFetcherFactory(
+    executor: Executor = Dispatchers.IO.asExecutor(),
+    clock: Clock = Clock.System,
+    redirectPolicy: HttpEngineRedirectPolicy = HttpEngineRedirectPolicy.DEFAULT,
+): Fetcher.Factory<Uri> {
+    return HttpEngineNetworkFetcherFactory(
+        executor = executor,
+        clock = clock,
+        redirectPolicy = redirectPolicy,
+        cacheStrategy = { CacheStrategy.DEFAULT },
+    )
+}
+
+@JvmName("factory")
+@RequiresExtension(extension = 31, version = 7)
 fun HttpEngineNetworkFetcherFactory(
     executor: Executor = Dispatchers.IO.asExecutor(),
     clock: Clock = Clock.System,
@@ -45,7 +65,24 @@ fun HttpEngineNetworkFetcherFactory(
 }
 
 @JvmName("factory")
-@RequiresApi(34)
+@RequiresExtension(extension = 31, version = 7)
+fun HttpEngineNetworkFetcherFactory(
+    httpEngine: HttpEngine,
+    executor: Executor = Dispatchers.IO.asExecutor(),
+    clock: Clock = Clock.System,
+    redirectPolicy: HttpEngineRedirectPolicy = HttpEngineRedirectPolicy.DEFAULT,
+): Fetcher.Factory<Uri> {
+    return HttpEngineNetworkFetcherFactory(
+        httpEngine = httpEngine,
+        executor = executor,
+        clock = clock,
+        redirectPolicy = redirectPolicy,
+        cacheStrategy = { CacheStrategy.DEFAULT },
+    )
+}
+
+@JvmName("factory")
+@RequiresExtension(extension = 31, version = 7)
 fun HttpEngineNetworkFetcherFactory(
     httpEngine: HttpEngine,
     executor: Executor = Dispatchers.IO.asExecutor(),
@@ -65,7 +102,7 @@ fun HttpEngineNetworkFetcherFactory(
     )
 }
 
-@RequiresApi(34)
+@RequiresExtension(extension = 31, version = 7)
 fun HttpEngine.asNetworkClient(
     executor: Executor = Dispatchers.IO.asExecutor(),
     clock: Clock = Clock.System,
@@ -74,7 +111,13 @@ fun HttpEngine.asNetworkClient(
     return HttpEngineNetworkClient(this, executor, clock, redirectPolicy)
 }
 
-@RequiresApi(34)
+@ChecksSdkIntAtLeast(api = 7, extension = 31)
+fun CoilUtils.isHttpEngineAvailable(): Boolean {
+    return SDK_INT >= 34 ||
+        (SDK_INT >= 31 && SdkExtensions.getExtensionVersion(VERSION_CODES.S) >= 7)
+}
+
+@RequiresExtension(extension = 31, version = 7)
 private class HttpEngineFetcherFactory(
     executor: Executor = Dispatchers.IO.asExecutor(),
     clock: Clock = Clock.System,

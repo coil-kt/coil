@@ -1,20 +1,20 @@
 package coil3.network.httpengine.internal
 
-import androidx.test.filters.SdkSuppress
+import coil3.network.httpengine.isHttpEngineAvailable
+import coil3.util.CoilUtils
 import coil3.util.ServiceLoaderComponentRegistry
 import kotlin.test.Test
-import kotlin.test.assertTrue
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 
-@SdkSuppress(minSdkVersion = 34)
 class HttpEngineNetworkFetcherServiceLoaderTest {
 
     @Test
     fun serviceLoaderFindsFetcher() {
-        val fetchers = ServiceLoaderComponentRegistry.fetchers
-        assertTrue(
-            fetchers.any {
-                it is HttpEngineNetworkFetcherServiceLoaderTarget && it.factory() != null
-            },
-        )
+        val target = ServiceLoaderComponentRegistry.fetchers
+            .filterIsInstance<HttpEngineNetworkFetcherServiceLoaderTarget>()
+            .singleOrNull()
+        assertNotNull(target)
+        assertEquals(CoilUtils.isHttpEngineAvailable(), target.factory() != null)
     }
 }
