@@ -5,7 +5,7 @@
 To add video frame support, import the extension library:
 
 ```kotlin
-implementation("io.coil-kt.coil3:coil-video:3.6.3")
+implementation("io.coil-kt.coil3:coil-video:3.7.0")
 ```
 
 Coil registers `VideoFrameDecoder.Factory` automatically through its service loader. If you've disabled service loading, add the factory to your `ImageLoader`'s component registry:

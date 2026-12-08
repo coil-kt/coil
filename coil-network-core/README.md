@@ -5,10 +5,10 @@ By default, Coil 3.x does not include support for loading images from the networ
 To add support for fetching images from the network import **only one of the following**:
 
 ```kotlin
-implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3") // Only available on Android/JVM.
-implementation("io.coil-kt.coil3:coil-network-ktor2:3.6.3")
-implementation("io.coil-kt.coil3:coil-network-ktor3:3.6.3")
-implementation("io.coil-kt.coil3:coil-network-httpengine:3.6.3") // Requires Android API 34+ or S SDK Extension 7+.
+implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0") // Only available on Android/JVM.
+implementation("io.coil-kt.coil3:coil-network-ktor2:3.7.0")
+implementation("io.coil-kt.coil3:coil-network-ktor3:3.7.0")
+implementation("io.coil-kt.coil3:coil-network-httpengine:3.7.0") // Requires Android API 34+ or S SDK Extension 7+.
 ```
 
 If you use OkHttp or HttpEngine, that's it. Once imported, network URLs like `https://example.com/image.jpg` will automatically be supported. If you use Ktor, you need to add supported engines for each platform (see below).

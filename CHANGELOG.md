@@ -1,5 +1,31 @@
 # Changelog
 
+## [3.7.0] - December 8, 2026
+
+- **Important**: Increase Android's minimum SDK version to 24. ([#3579](https://github.com/coil-kt/coil/pull/3579))
+- **New**: Add `coil-network-httpengine` to load network images using Android's `HttpEngine` on API 34+ or S SDK Extension 7+. `HttpEngine` natively supports HTTP/2 and HTTP/3. See [HttpEngine setup](https://coil-kt.github.io/coil/network/#using-httpengine-with-an-imageloader). ([#3659](https://github.com/coil-kt/coil/pull/3659))
+- **New**: Add support for tvOS targets (`tvosArm64` and `tvosSimulatorArm64`) for non-Compose multiplatform artifacts. ([#3694](https://github.com/coil-kt/coil/pull/3694))
+- **New**: Publish a [Gradle version catalog](https://docs.gradle.org/current/userguide/version_catalogs.html) as `io.coil-kt.coil3:coil-version-catalog`. ([#3574](https://github.com/coil-kt/coil/pull/3574))
+- Improve image decoding performance on JS/WASM by reducing pixel copies and allocations and skipping work for cancelled requests. ([#3575](https://github.com/coil-kt/coil/pull/3575), [#3608](https://github.com/coil-kt/coil/pull/3608))
+- Fix loading images from Windows file paths, including Compose Multiplatform resources packaged in JARs. ([#3660](https://github.com/coil-kt/coil/pull/3660))
+- Make Compose crossfades respect the request's `maxBitmapSize` and add a `maxSize` parameter to `CrossfadePainter`. ([#3630](https://github.com/coil-kt/coil/pull/3630))
+- Fix the weak memory cache dropping smaller images for an existing key. ([#3522](https://github.com/coil-kt/coil/pull/3522))
+- Use physical memory to estimate the available memory for cache sizing on Apple platforms. ([#3481](https://github.com/coil-kt/coil/pull/3481))
+- Fix disk cache sizing on Android to use available disk space. ([#3624](https://github.com/coil-kt/coil/pull/3624))
+- Preserve AtomicFU's volatile fields when shrinking Coil on JVM. ([#3625](https://github.com/coil-kt/coil/pull/3625))
+- Update the minimum Kotlin language version to 2.3.
+- Update the Android compile SDK to 37.1.
+- Update Kotlin to 2.5.0.
+- Update Compose Multiplatform to 1.13.0.
+- Update OkHttp to 4.12.1.
+- Update Okio to 3.18.2.
+- Update Skiko to 0.156.1.
+- Update `kotlinx-browser` to 0.6.1.
+- Update `kotlinx-io-okio` to 0.9.3.
+- Update `androidx.annotation` to 1.11.0.
+- Update `androidx.core` to 1.18.0.
+- Update `androidx.lifecycle` to 2.10.0.
+
 ## [3.6.3] - September 18, 2026
 
 - Fix builds using Android Gradle Plugin 9.4.0 and R8 failing due to invalid characters in Kotlin module name metadata.
