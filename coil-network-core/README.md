@@ -15,7 +15,7 @@ If you use OkHttp or HttpEngine, that's it. Once imported, network URLs like `ht
 
 ## Ktor network engines
 
-If you depend on `coil-network-ktor2` or `coil-network-ktor3`, add a Ktor engine for each platform except JavaScript. You can depend on [Ktor's default engines artifact](https://ktor.io/docs/client-engines.html#default-engines).
+If you depend on `coil-network-ktor2` or `coil-network-ktor3`, add a Ktor engine for each platform. You can depend on [Ktor's default engines artifact](https://ktor.io/docs/client-engines.html#default-engines).
 
 If you want to use a custom networking library, you can import `io.coil-kt.coil3:coil-network-core`, implement `NetworkClient`, and register `NetworkFetcher` with your custom `NetworkClient` in your `ImageLoader`.
 
