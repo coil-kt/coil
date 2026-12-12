@@ -1123,7 +1123,6 @@ class DiskLruCacheTest {
         assertAbsent("a")
         assertEquals(0L, cache.size())
         assertGarbageFilesAllDeleted()
-        // Usable again once the snapshot is closed.
         set("a", "b", "b")
         assertValue("a", "b", "b")
     }
@@ -1144,6 +1143,25 @@ class DiskLruCacheTest {
         assertAbsent("a")
         assertEquals(0L, cache.size())
         assertGarbageFilesAllDeleted()
+    }
+
+    @Test
+    fun evictedEntryWithOpenSnapshotIsNotRestoredAfterJournalRebuild() {
+        val a = cache.edit("a")!!
+        a.setString(0, "a1")
+        a.setString(1, "a2")
+        cache.evictAll()
+        val snapshot = a.commitAndGet()!!
+
+        while (dispatcher.isIdle()) {
+            set("b", "b", "b")
+        }
+        dispatcher.runNextTask()
+        // Reopen without closing the snapshot or the cache, as after a crash.
+        createNewCache()
+
+        assertAbsent("a")
+        snapshot.close()
     }
 
     @Test

@@ -331,7 +331,7 @@ internal class DiskLruCache(
             writeByte('\n'.code)
 
             for (entry in lruEntries.values) {
-                if (entry.currentEditor != null) {
+                if (entry.currentEditor != null || entry.zombie) {
                     writeUtf8(DIRTY)
                     writeByte(' '.code)
                     writeUtf8(entry.key)
@@ -747,7 +747,7 @@ internal class DiskLruCache(
          */
         fun commitAndGet(): Snapshot? {
             synchronized(lock) {
-                if (entry.zombie && entry.currentEditor == this && !closed) {
+                if (entry.zombie && entry.currentEditor == this) {
                     return commitZombieAndGet()
                 }
                 commit()
@@ -756,14 +756,10 @@ internal class DiskLruCache(
         }
 
         /**
-         * Commits an edit whose entry was removed while the edit was open, for example by
-         * [evictAll]. Readers never see the edit. The caller gets a [Snapshot] of the written
-         * files, and closing the snapshot deletes them, as it does for a reader whose snapshot
-         * was open during a removal. A caller that wrote a response body into this editor can
-         * read the body back instead of requesting it again.
+         * The entry was removed during this edit, so readers must never see it. The caller still
+         * gets a snapshot of what it wrote, and closing the snapshot deletes the files.
          */
         private fun commitZombieAndGet(): Snapshot? {
-            // Ensure all files that have been written to have an associated dirty file.
             for (i in 0 until valueCount) {
                 if (written[i] && !fileSystem.exists(entry.dirtyFiles[i])) {
                     abort()
@@ -786,8 +782,6 @@ internal class DiskLruCache(
 
             entry.currentEditor = null
             closed = true
-            // The entry stays a zombie. `get` never returns it, and closing this snapshot
-            // removes it.
             entry.lockingSnapshotCount++
             return Snapshot(entry)
         }

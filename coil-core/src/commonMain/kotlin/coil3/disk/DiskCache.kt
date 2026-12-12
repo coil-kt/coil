@@ -101,7 +101,10 @@ interface DiskCache {
         /** Commit the edit so the changes are visible to readers. */
         fun commit()
 
-        /** Commit the write and call [openSnapshot] for this entry atomically. */
+        /**
+         * Commit the write and call [openSnapshot] for this entry atomically. If the entry was
+         * removed during the write, the snapshot is visible only to the caller.
+         */
         fun commitAndOpenSnapshot(): Snapshot?
 
         /** Abort the edit. Any written data will be discarded. */
