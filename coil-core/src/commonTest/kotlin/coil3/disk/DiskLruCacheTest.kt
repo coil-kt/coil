@@ -1107,6 +1107,64 @@ class DiskLruCacheTest {
     }
 
     @Test
+    fun evictAllDuringEditStillGivesTheEditorItsValue() {
+        val a = cache.edit("a")!!
+        a.setString(0, "a1")
+        a.setString(1, "a2")
+        cache.evictAll()
+
+        a.commitAndGet()!!.use {
+            it.assertValue(0, "a1")
+            it.assertValue(1, "a2")
+            assertNull(cache["a"])
+            assertNull(cache.edit("a"))
+        }
+
+        assertAbsent("a")
+        assertEquals(0L, cache.size())
+        assertGarbageFilesAllDeleted()
+        set("a", "b", "b")
+        assertValue("a", "b", "b")
+    }
+
+    @Test
+    fun evictAllDuringEditOfAnExistingEntryStillGivesTheEditorItsValue() {
+        set("a", "a", "a")
+        val a = cache.edit("a")!!
+        a.setString(0, "a1")
+        a.setString(1, "a2")
+        cache.evictAll()
+
+        a.commitAndGet()!!.use {
+            it.assertValue(0, "a1")
+            it.assertValue(1, "a2")
+        }
+
+        assertAbsent("a")
+        assertEquals(0L, cache.size())
+        assertGarbageFilesAllDeleted()
+    }
+
+    @Test
+    fun evictedEntryWithOpenSnapshotIsNotRestoredAfterJournalRebuild() {
+        val a = cache.edit("a")!!
+        a.setString(0, "a1")
+        a.setString(1, "a2")
+        cache.evictAll()
+        val snapshot = a.commitAndGet()!!
+
+        while (dispatcher.isIdle()) {
+            set("b", "b", "b")
+        }
+        dispatcher.runNextTask()
+        // Reopen without closing the snapshot or the cache, as after a crash.
+        createNewCache()
+
+        assertAbsent("a")
+        snapshot.close()
+    }
+
+    @Test
     fun evictAllDoesntInterruptPartialRead() {
         val expectedByteCount = 2L
         val afterRemoveFileContents = "a"

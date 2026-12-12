@@ -331,7 +331,7 @@ internal class DiskLruCache(
             writeByte('\n'.code)
 
             for (entry in lruEntries.values) {
-                if (entry.currentEditor != null) {
+                if (entry.currentEditor != null || entry.zombie) {
                     writeUtf8(DIRTY)
                     writeByte(' '.code)
                     writeUtf8(entry.key)
@@ -747,9 +747,43 @@ internal class DiskLruCache(
          */
         fun commitAndGet(): Snapshot? {
             synchronized(lock) {
+                if (entry.zombie && entry.currentEditor == this) {
+                    return commitZombieAndGet()
+                }
                 commit()
                 return get(entry.key)
             }
+        }
+
+        /**
+         * The entry was removed during this edit, so readers must never see it. The caller still
+         * gets a snapshot of what it wrote, and closing the snapshot deletes the files.
+         */
+        private fun commitZombieAndGet(): Snapshot? {
+            for (i in 0 until valueCount) {
+                if (written[i] && !fileSystem.exists(entry.dirtyFiles[i])) {
+                    abort()
+                    return null
+                }
+            }
+
+            for (i in 0 until valueCount) {
+                val dirty = entry.dirtyFiles[i]
+                val clean = entry.cleanFiles[i]
+                if (fileSystem.exists(dirty)) {
+                    fileSystem.atomicMove(dirty, clean)
+                } else {
+                    fileSystem.createFile(clean)
+                }
+                val newLength = fileSystem.metadata(clean).size ?: 0
+                size = size - entry.lengths[i] + newLength
+                entry.lengths[i] = newLength
+            }
+
+            entry.currentEditor = null
+            closed = true
+            entry.lockingSnapshotCount++
+            return Snapshot(entry)
         }
 
         /**
