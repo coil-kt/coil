@@ -747,9 +747,49 @@ internal class DiskLruCache(
          */
         fun commitAndGet(): Snapshot? {
             synchronized(lock) {
+                if (entry.zombie && entry.currentEditor == this && !closed) {
+                    return commitZombieAndGet()
+                }
                 commit()
                 return get(entry.key)
             }
+        }
+
+        /**
+         * Commits an edit whose entry was removed while the edit was open, for example by
+         * [evictAll]. Readers never see the edit. The caller gets a [Snapshot] of the written
+         * files, and closing the snapshot deletes them, as it does for a reader whose snapshot
+         * was open during a removal. A caller that wrote a response body into this editor can
+         * read the body back instead of requesting it again.
+         */
+        private fun commitZombieAndGet(): Snapshot? {
+            // Ensure all files that have been written to have an associated dirty file.
+            for (i in 0 until valueCount) {
+                if (written[i] && !fileSystem.exists(entry.dirtyFiles[i])) {
+                    abort()
+                    return null
+                }
+            }
+
+            for (i in 0 until valueCount) {
+                val dirty = entry.dirtyFiles[i]
+                val clean = entry.cleanFiles[i]
+                if (fileSystem.exists(dirty)) {
+                    fileSystem.atomicMove(dirty, clean)
+                } else {
+                    fileSystem.createFile(clean)
+                }
+                val newLength = fileSystem.metadata(clean).size ?: 0
+                size = size - entry.lengths[i] + newLength
+                entry.lengths[i] = newLength
+            }
+
+            entry.currentEditor = null
+            closed = true
+            // The entry stays a zombie. `get` never returns it, and closing this snapshot
+            // removes it.
+            entry.lockingSnapshotCount++
+            return Snapshot(entry)
         }
 
         /**
