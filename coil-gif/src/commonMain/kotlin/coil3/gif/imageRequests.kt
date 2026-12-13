@@ -49,6 +49,8 @@ fun ImageRequest.Builder.animatedTransformation(
     animatedTransformation: AnimatedTransformation?,
 ) = apply {
     extras[animatedTransformationKey] = animatedTransformation
+    // A single-frame GIF may already be cached as an untransformed bitmap.
+    memoryCacheKeyExtra("coil#animatedTransformation", animatedTransformation?.let { "true" })
 }
 
 @ExperimentalCoilApi

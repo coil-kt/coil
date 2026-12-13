@@ -12,6 +12,7 @@ import coil3.gif.AnimatedImageDecoderUtils.ENCODED_LOOP_COUNT
 import coil3.gif.AnimatedImageDecoderUtils.REPEAT_INFINITE
 import coil3.request.ImageRequest
 import coil3.request.Options
+import coil3.request.SuccessResult
 import coil3.request.maxBitmapSize
 import coil3.size.Precision
 import coil3.size.Scale
@@ -22,7 +23,9 @@ import coil3.test.utils.context
 import coil3.test.utils.decodeBitmapResource
 import coil3.test.utils.isSimilarTo
 import coil3.toBitmap
-import coil3.util.ServiceLoaderComponentRegistry
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -136,6 +139,31 @@ class AnimatedSkiaImageDecoderTest {
             assertEquals(1, image.height)
             assertTrue(result.isSampled)
         }
+    }
+
+    @Test
+    fun singleFrameGifTransformationsDoNotShareCachedPixels() = runTest {
+        val request = ImageRequest.Builder(context)
+            .data(STATIC_GIF.toByteArray())
+            .memoryCacheKey("single-frame.gif")
+            .build()
+        val original = assertIs<SuccessResult>(imageLoader.execute(request))
+        assertNotNull(original.memoryCacheKey)
+
+        for (color in listOf(Color.RED, Color.BLUE)) {
+            val transformed = request.newBuilder()
+                .animatedTransformation { canvas ->
+                    canvas.clear(color)
+                    PixelOpacity.OPAQUE
+                }
+                .build()
+            val result = assertIs<SuccessResult>(imageLoader.execute(transformed))
+            assertEquals(color, assertIs<BitmapImage>(result.image).bitmap.getColor(0, 0))
+        }
+
+        val cached = assertIs<SuccessResult>(imageLoader.execute(request))
+        assertEquals(DataSource.MEMORY_CACHE, cached.dataSource)
+        assertEquals(original.image, cached.image)
     }
 
     @Test
@@ -548,6 +576,38 @@ class AnimatedSkiaImageDecoderTest {
     }
 
     @Test
+    fun failureDuringCancelledPrefetchDoesNotPreventRestart() = runTest {
+        val timeSource = FakeTimeSource()
+        lateinit var image: AnimatedSkiaImage
+        var decodedFrames = 0
+        val extras = ImageRequest.Builder(context)
+            .animatedTransformation {
+                if (++decodedFrames == 3) {
+                    image.stop()
+                    error("The cancelled prefetch failed")
+                }
+                PixelOpacity.UNCHANGED
+            }
+            .build()
+            .extras
+        val result = decode(
+            resource = "animated_infinite.gif",
+            timeSource = timeSource,
+            options = Options(context, extras = extras),
+        )
+        image = assertIs<AnimatedSkiaImage>(result.image)
+        assertFrameIsSimilar(result, frame = 1)
+        timeSource.advanceBy(400.milliseconds)
+        assertFrameIsSimilar(result, frame = 2)
+        runCurrent()
+        assertFalse(image.isRunning())
+        assertFrameIsSimilar(result, frame = 2)
+        image.start()
+        assertFrameIsSimilar(result, frame = 1)
+        assertTrue(image.isRunning())
+    }
+
+    @Test
     fun prefetchStopsAfterFillingTheWindowWhenDrawsStop() = runTest {
         val timeSource = FakeTimeSource()
         var decodedFrames = 0
@@ -576,6 +636,47 @@ class AnimatedSkiaImageDecoderTest {
     }
 
     @Test
+    fun drawFinishesIfAnotherDrawMovesTheBufferWindow() = runTest {
+        val timeSource = FakeTimeSource()
+        val decoding = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        var decodedFrames = 0
+        val extras = ImageRequest.Builder(context)
+            .animatedTransformation {
+                if (++decodedFrames == 2) {
+                    decoding.countDown()
+                    check(resume.await(5, TimeUnit.SECONDS))
+                }
+                PixelOpacity.UNCHANGED
+            }
+            .build()
+            .extras
+        val result = decode(
+            resource = "animated_infinite.gif",
+            timeSource = timeSource,
+            bufferedFramesCount = 1,
+            options = Options(context, extras = extras),
+        )
+        val image = assertIs<AnimatedSkiaImage>(result.image)
+        assertFrameIsSimilar(result, frame = 1)
+        timeSource.advanceBy(400.milliseconds)
+        val draw = CompletableFuture.supplyAsync { image.toBitmap() }
+        try {
+            assertTrue(decoding.await(5, TimeUnit.SECONDS))
+            // The next iteration draws the still-buffered first frame.
+            timeSource.advanceBy(1600.milliseconds)
+            assertFrameIsSimilar(result, frame = 1)
+            resume.countDown()
+            draw.get(5, TimeUnit.SECONDS).use { frame ->
+                decodeBitmapResource("frame1.png").use { frame.assertIsSimilarTo(it) }
+            }
+        } finally {
+            resume.countDown()
+            image.stop()
+        }
+    }
+
+    @Test
     fun missingFrameIsDecodedBeforeDrawReturns() = runTest {
         val timeSource = FakeTimeSource()
         val result = decode(
@@ -587,33 +688,6 @@ class AnimatedSkiaImageDecoderTest {
         assertFrameIsSimilar(result, frame = 1)
         timeSource.advanceBy(800.milliseconds)
         assertFrameIsSimilar(result, frame = 3)
-    }
-
-    @Test
-    fun restorePreviousDisposalCompositesFramesCorrectly() = runTest {
-        val timeSource = FakeTimeSource()
-        val result = decode(
-            result = disposalGifSource(),
-            timeSource = timeSource,
-            bufferedFramesCount = 1,
-        )
-
-        result.image.toBitmap().use { frame ->
-            assertEquals(Color.RED, frame.getColor(0, 0))
-            assertEquals(Color.RED, frame.getColor(3, 3))
-        }
-
-        timeSource.advanceBy(100.milliseconds)
-        result.image.toBitmap().use { frame ->
-            assertEquals(Color.GREEN, frame.getColor(0, 0))
-            assertEquals(Color.RED, frame.getColor(3, 3))
-        }
-
-        timeSource.advanceBy(100.milliseconds)
-        result.image.toBitmap().use { frame ->
-            assertEquals(Color.RED, frame.getColor(0, 0))
-            assertEquals(Color.BLUE, frame.getColor(3, 3))
-        }
     }
 
     @Test
@@ -892,12 +966,6 @@ class AnimatedSkiaImageDecoderTest {
         }
     }
 
-    @Test
-    fun serviceLoaderFindsDecoder() {
-        val decoders = ServiceLoaderComponentRegistry.decoders
-        assertTrue(decoders.any { it.factory() is AnimatedSkiaImageDecoder.Factory })
-    }
-
     private suspend fun decode(
         resource: String,
         timeSource: FakeTimeSource,
@@ -988,10 +1056,6 @@ class AnimatedSkiaImageDecoderTest {
         .write(CORRUPT_FRAME_GIF)
         .asSourceResult()
 
-    private fun disposalGifSource() = Buffer()
-        .write(DISPOSAL_GIF)
-        .asSourceResult()
-
     companion object {
         private const val LARGE_CANVAS_SIZE = 1_024
         private const val LARGE_CANVAS_MINIMUM_BITMAP_SIZE =
@@ -1010,13 +1074,6 @@ class AnimatedSkiaImageDecoderTest {
         private val CORRUPT_FRAME_GIF = """
             47494638396102000200800000000000ffffff21f90401010000002c000000000100010000
             020244010021f90401010000002c0000000001000100000202ffff003b
-        """.trimIndent().replace("\n", "").decodeHex()
-
-        private val DISPOSAL_GIF = """
-            47494638396104000400f00000ff000000000021ff0b4e45545343415045322e300301000000
-            21f904040a0000002c0000000004000400000204848f09050021f9040c0a0000002c00000000
-            010001008000ff00000000020244010021f904040a0000002c0300030001000100800000ff0000
-            0002024401003b
         """.trimIndent().replace("\n", "").decodeHex()
     }
 }

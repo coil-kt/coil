@@ -21,7 +21,6 @@ import coil3.gif.internal.animatable2CallbackOf
 import coil3.gif.internal.asPostProcessor
 import coil3.gif.internal.maybeWrapImageSourceToRewriteFrameDelay
 import coil3.gif.internal.squashToDirectByteBuffer
-import coil3.request.ImageRequest
 import coil3.request.Options
 import coil3.request.allowRgb565
 import coil3.request.bitmapConfig
@@ -97,8 +96,13 @@ class AnimatedImageDecoder(
                 }
             }
         }
+        val result = wrapDrawable(drawable)
         return DecodeResult(
-            image = wrapDrawable(drawable).asImage(),
+            image = if (options.animatedTransformation == null) {
+                result.asImage()
+            } else {
+                result.asImage(shareable = false)
+            },
             isSampled = isSampled,
         )
     }

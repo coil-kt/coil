@@ -23,6 +23,8 @@ import okio.BufferedSource
 import okio.use
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Codec
+import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.Data
 import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.impl.use
@@ -53,7 +55,10 @@ class AnimatedSkiaImageDecoder(
             val frameCount = codec.frameCount
             check(frameCount > 0) { "Invalid frame count: $frameCount" }
 
-            val sourceImageInfo = codec.imageInfo
+            // Decode directly into Skia's native drawing format to avoid converting each draw.
+            val sourceImageInfo = codec.imageInfo.withColorType(ColorType.N32).let {
+                if (it.isOpaque) it else it.withColorAlphaType(ColorAlphaType.PREMUL)
+            }
             val outputImageInfo = computeOutputImageInfo(sourceImageInfo, options)
             val isSampled = outputImageInfo.width < sourceImageInfo.width ||
                 outputImageInfo.height < sourceImageInfo.height
@@ -151,7 +156,8 @@ class AnimatedSkiaImageDecoder(
             val resultBitmap = workingBitmaps.prepareOutput()
             resultBitmap.setImmutable()
 
-            val image = resultBitmap.asImage()
+            // AnimatedTransformation has no cache key to distinguish different transformations.
+            val image = resultBitmap.asImage(shareable = animatedTransformation == null)
             // Keep the bitmap that backs the returned image open.
             retainedBitmap = resultBitmap
             return image
