@@ -45,7 +45,7 @@ internal class EmptyWeakMemoryCache : WeakMemoryCache {
 internal class RealWeakMemoryCache : WeakMemoryCache {
 
     internal val cache = LinkedHashMap<Key, ArrayList<InternalValue>>()
-    private var operationsSinceCleanUp = 0
+    private var operationsUntilCleanUp = CLEAN_UP_INTERVAL
 
     override val keys: Set<Key>
         get() = cache.keys.toSet()
@@ -101,12 +101,12 @@ internal class RealWeakMemoryCache : WeakMemoryCache {
     }
 
     override fun clear() {
-        operationsSinceCleanUp = 0
+        operationsUntilCleanUp = CLEAN_UP_INTERVAL
         cache.clear()
     }
 
     private fun cleanUpIfNecessary() {
-        if (operationsSinceCleanUp++ >= CLEAN_UP_INTERVAL) {
+        if (operationsUntilCleanUp-- <= 0) {
             cleanUp()
         }
     }
@@ -114,8 +114,6 @@ internal class RealWeakMemoryCache : WeakMemoryCache {
     /** Remove any dereferenced images from the cache. */
     @VisibleForTesting
     internal fun cleanUp() {
-        operationsSinceCleanUp = 0
-
         // Remove all the values whose references have been collected.
         val iterator = cache.values.iterator()
         while (iterator.hasNext()) {
@@ -135,6 +133,10 @@ internal class RealWeakMemoryCache : WeakMemoryCache {
                 }
             }
         }
+
+        // Space out full scans as the cache grows so bulk evictions take linear time.
+        // Use the size after cleanup so new entries can't keep delaying the next scan.
+        operationsUntilCleanUp = maxOf(CLEAN_UP_INTERVAL, cache.size)
     }
 
     @VisibleForTesting
