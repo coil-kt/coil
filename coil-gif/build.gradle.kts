@@ -57,14 +57,12 @@ kotlin {
             )
         }
         getByName("androidHostTest") {
-            kotlin.srcDir("src/androidUnitTest/kotlin")
             dependencies {
                 implementation(projects.internal.testUtils)
                 implementation(libs.bundles.test.jvm)
             }
         }
         getByName("androidDeviceTest") {
-            kotlin.srcDir("src/androidInstrumentedTest/kotlin")
             dependencies {
                 implementation(projects.internal.testUtils)
                 implementation(libs.bundles.test.android)
