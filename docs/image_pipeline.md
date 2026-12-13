@@ -159,7 +159,7 @@ Additionally:
 - We can set a default timeout value via the `ImageLoader.Builder.timeout` extension function we defined.
 - We can read the timeout inside `Mapper`s, `Fetcher`s, and `Decoder`s via the `Options.timeout` extension function we defined.
 
-[Coil uses this pattern itself](https://github.com/coil-kt/coil/blob/main/coil-gif/src/main/java/coil3/gif/imageRequests.kt) to support custom request properties for GIFs in `coil-gif` as well as other extension libraries.
+[Coil uses this pattern](https://github.com/coil-kt/coil/blob/main/coil-gif/src/commonMain/kotlin/coil3/gif/imageRequests.kt) for custom request properties in `coil-gif` and other extension libraries.
 
 ## Chaining components
 

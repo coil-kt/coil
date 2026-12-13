@@ -37,7 +37,7 @@ As part of decoupling from the Android SDK, a number of API changes were made. N
 - The `Coil` class was renamed to `SingletonImageLoader`.
 - If you're implementing `ImageLoaderFactory` in your custom Android `Application` class, you'll need to switch to implementing `SingletonImageLoader.Factory` as a replacement for `ImageLoaderFactory`. Once you implement `SingletonImageLoader.Factory`, you'll be able to override `newImageLoader()` if you need or want to override it.
 
-The `coil-svg` artifact is supported in multiplatform, but the `coil-gif` and `coil-video` artifacts continue to be Android-only (for now) as they rely on specific Android decoders and libraries.
+The `coil-svg` and [`coil-gif`](gifs.md) artifacts support multiple platforms. The `coil-video` artifact requires Android.
 
 ## Compose
 

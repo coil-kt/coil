@@ -10,8 +10,8 @@ object AnimatedImageDecoderUtils {
     /**
      * Pass to [repeatCount] to repeat according to the file's encoded LoopCount metadata.
      *
-     * This is only supported in `AnimatedImageDecoder` on Android and `AnimatedSkiaImageDecoder`
-     * on non-Android platforms.
+     * Supported by `AnimatedImageDecoder` and `AnimatedSkiaImageDecoder`. The legacy Android
+     * `GifDecoder` used below API 28 cannot read loop counts and repeats indefinitely.
      */
     const val ENCODED_LOOP_COUNT = -2
 }
