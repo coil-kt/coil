@@ -12,7 +12,15 @@ runs:
     using: "composite"
     steps:
         - id: get-avd-arch
-          run: echo "arch=$(if [ ${{ inputs.api-level }} -ge 30 ]; then echo x86_64; else echo x86; fi)" >> $GITHUB_OUTPUT
+          env:
+              API_LEVEL: ${{ inputs.api-level }}
+          # The API 24 x86 emulator intermittently hangs during instrumentation tests.
+          run: |
+              if [[ "$API_LEVEL" == 24 || "$API_LEVEL" -ge 30 ]]; then
+                  echo "arch=x86_64" >> "$GITHUB_OUTPUT"
+              else
+                  echo "arch=x86" >> "$GITHUB_OUTPUT"
+              fi
           shell: bash
         - id: get-avd-target
           run: echo "target=$(echo default)" >> $GITHUB_OUTPUT
