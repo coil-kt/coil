@@ -27,6 +27,7 @@ class SystemCallbacksTest {
 
     @Test
     fun registeredCallbacksDoNotRetainTheImageLoader() {
+        cache.maxSize = 800
         val queue = ReferenceQueue<RealImageLoader>()
 
         // Keep the strong reference to the loader out of the frame that waits for collection.
@@ -53,7 +54,7 @@ class SystemCallbacksTest {
             callbacks.onTrimMemory(TRIM_MEMORY_BACKGROUND)
             assertNull(callbacks.application)
             assertEquals(0, callbacks.registrations)
-            assertEquals(1024L, cache.maxSize)
+            assertEquals(800L, cache.maxSize)
         } finally {
             callbacks.shutdown()
         }
@@ -76,7 +77,8 @@ class SystemCallbacksTest {
     }
 
     @Test
-    fun repeatedUiHiddenRegistersOnlyOneCallback() = withCallbacks { callbacks ->
+    fun repeatedUiHiddenLimitsTheCacheOnceAndRestoresTheAppLimit() = withCallbacks { callbacks ->
+        cache.maxSize = 800
         callbacks.hide()
         callbacks.hide()
         assertEquals(1, callbacks.registrations)
@@ -84,8 +86,42 @@ class SystemCallbacksTest {
 
         launchActivity { _: ViewTestActivity ->
             assertEquals(0, callbacks.registrations)
-            assertEquals(1024L, cache.maxSize)
+            assertEquals(800L, cache.maxSize)
         }
+    }
+
+    @Test
+    fun hidingAndShuttingDownNeverGrowASmallerCache() {
+        cache.maxSize = 256
+        withCallbacks { callbacks ->
+            callbacks.hide()
+            assertEquals(256L, cache.maxSize)
+            assertEquals(0, callbacks.registrations)
+        }
+        assertEquals(256L, cache.maxSize)
+        withCallbacks { /* Shut down without hiding. */ }
+        assertEquals(256L, cache.maxSize)
+    }
+
+    @Test
+    fun foregroundDoesNotOverwriteAnAppResizeWhileHidden() = withCallbacks { callbacks ->
+        callbacks.hide()
+        assertEquals(512L, cache.maxSize)
+        cache.maxSize = 128
+        launchActivity { _: ViewTestActivity ->
+            assertEquals(128L, cache.maxSize)
+        }
+    }
+
+    @Test
+    fun shutdownPreservesAnAppResizeOnACustomCache() {
+        builder.memoryCache(object : MemoryCache by cache {})
+        withCallbacks { callbacks ->
+            callbacks.hide()
+            assertEquals(512L, cache.maxSize)
+            cache.maxSize = 800
+        }
+        assertEquals(800L, cache.maxSize)
     }
 
     @Test
