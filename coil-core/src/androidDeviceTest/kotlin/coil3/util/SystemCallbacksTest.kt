@@ -1,114 +1,184 @@
 package coil3.util
 
-import android.app.Application
 import android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
-import android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE
+import android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
 import android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
-import android.graphics.Bitmap
-import androidx.core.graphics.createBitmap
 import coil3.ImageLoader
 import coil3.RealImageLoader
-import coil3.asImage
 import coil3.memory.MemoryCache
 import coil3.memoryCacheMaxSizePercentWhileInBackground
+import coil3.test.utils.FakeImage
 import coil3.test.utils.ViewTestActivity
 import coil3.test.utils.context
 import coil3.test.utils.launchActivity
+import java.lang.ref.ReferenceQueue
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import org.junit.Test
 
+@Suppress("DEPRECATION")
 class SystemCallbacksTest {
 
+    private val cache = MemoryCache.Builder().maxSizeBytes(1024).build()
+    private val builder = ImageLoader.Builder(context)
+        .memoryCache(cache)
+        .memoryCacheMaxSizePercentWhileInBackground(0.5)
+
     @Test
-    fun imageLoaderIsFreedWithoutShutdown() {
-        var imageLoader: RealImageLoader?
-        imageLoader = ImageLoader(context) as RealImageLoader
-        val systemCallbacks = SystemCallbacks(imageLoader) as AndroidSystemCallbacks
-        systemCallbacks.registerMemoryPressureCallbacks()
+    fun registeredCallbacksDoNotRetainTheImageLoader() {
+        val queue = ReferenceQueue<RealImageLoader>()
 
-        // Clear the local reference.
-        imageLoader = null
-
-        val bitmaps = mutableListOf<Bitmap>()
-        while (systemCallbacks.imageLoader.get() != null) {
-            // Request that garbage collection occur.
-            Runtime.getRuntime().gc()
-
-            // Keep allocating bitmaps until either the image loader is freed or we run out of memory.
-            bitmaps += createBitmap(500, 500)
+        // Keep the strong reference to the loader out of the frame that waits for collection.
+        fun register(): Pair<AndroidSystemCallbacks, WeakReference<RealImageLoader>> {
+            val loader = builder.build() as RealImageLoader
+            val callbacks = AndroidSystemCallbacks(loader)
+            callbacks.registerMemoryPressureCallbacks()
+            callbacks.hide()
+            return callbacks to WeakReference(loader, queue)
         }
-        bitmaps.clear()
 
-        // Ensure that the next system callback is called.
-        systemCallbacks.componentCallbacks.onTrimMemory(TRIM_MEMORY_BACKGROUND)
+        val (callbacks, reference) = register()
+        try {
+            assertEquals(1, callbacks.registrations)
+            assertEquals(512L, cache.maxSize)
 
-        assertTrue(systemCallbacks.shutdown)
+            // Observe collection independently of the weak reference owned by the callbacks.
+            for (attempt in 1..20) {
+                Runtime.getRuntime().gc()
+                if (queue.remove(100) === reference) break
+            }
+            assertNull(reference.get(), "AndroidSystemCallbacks retained its ImageLoader")
+
+            callbacks.onTrimMemory(TRIM_MEMORY_BACKGROUND)
+            assertNull(callbacks.application)
+            assertEquals(0, callbacks.registrations)
+            assertEquals(1024L, cache.maxSize)
+        } finally {
+            callbacks.shutdown()
+        }
     }
 
     @Test
-    fun trimMemoryCompleteClearsMemoryCache() {
-        val memoryCache = MemoryCache.Builder()
-            .maxSizePercent(context)
-            .build()
-        val imageLoader = ImageLoader.Builder(context)
-            .memoryCache(memoryCache)
-            .build() as RealImageLoader
-        val systemCallbacks = SystemCallbacks(imageLoader) as AndroidSystemCallbacks
-        systemCallbacks.registerMemoryPressureCallbacks()
+    fun trimMemoryReducesOrClearsTheCacheBasedOnPressure() = withCallbacks { callbacks ->
+        repeat(2) {
+            cache[MemoryCache.Key(it.toString())] = MemoryCache.Value(FakeImage(size = 512))
+        }
+        assertEquals(1024L, cache.size)
 
-        memoryCache[MemoryCache.Key("1")] = MemoryCache.Value(
-            image = createBitmap(1000, 1000, Bitmap.Config.ARGB_8888)
-                .toDrawable(context).asImage(),
-        )
-        memoryCache[MemoryCache.Key("2")] = MemoryCache.Value(
-            image = createBitmap(1000, 1000, Bitmap.Config.ARGB_8888)
-                .toDrawable(context).asImage(),
-        )
+        callbacks.onTrimMemory(TRIM_MEMORY_RUNNING_LOW)
+        assertEquals(512L, cache.size)
+        assertEquals(1024L, cache.maxSize)
 
-        assertEquals(8_000_000, memoryCache.size)
-
-        @Suppress("DEPRECATION")
-        systemCallbacks.componentCallbacks.onTrimMemory(TRIM_MEMORY_COMPLETE)
-
-        assertEquals(0, memoryCache.size)
+        callbacks.onTrimMemory(TRIM_MEMORY_BACKGROUND)
+        assertEquals(0L, cache.size)
+        assertEquals(0, callbacks.registrations)
     }
 
     @Test
-    fun trimMemoryUiHiddenReducesMemoryCacheMaxSize() {
-        val memoryCacheMaxSize = 1_048_576L
-        val memoryCacheMaxSizePercent = 0.5
-        val memoryCache = MemoryCache.Builder()
-            .maxSizeBytes(memoryCacheMaxSize)
-            .build()
-        val imageLoader = ImageLoader.Builder(context)
-            .memoryCache(memoryCache)
-            .memoryCacheMaxSizePercentWhileInBackground(memoryCacheMaxSizePercent)
-            .build() as RealImageLoader
-        val systemCallbacks = SystemCallbacks(imageLoader) as AndroidSystemCallbacks
-        systemCallbacks.registerMemoryPressureCallbacks()
-        val application = context.applicationContext as TestApplication
+    fun repeatedUiHiddenRegistersOnlyOneCallback() = withCallbacks { callbacks ->
+        callbacks.hide()
+        callbacks.hide()
+        assertEquals(1, callbacks.registrations)
+        assertEquals(512L, cache.maxSize)
 
-        assertTrue(application.activityLifecycleCallbacks.isEmpty())
-        assertEquals(memoryCacheMaxSize, memoryCache.initialMaxSize)
-        assertEquals(memoryCacheMaxSize, memoryCache.maxSize)
+        launchActivity { _: ViewTestActivity ->
+            assertEquals(0, callbacks.registrations)
+            assertEquals(1024L, cache.maxSize)
+        }
+    }
 
-        @Suppress("DEPRECATION")
-        systemCallbacks.componentCallbacks.onTrimMemory(TRIM_MEMORY_UI_HIDDEN)
+    @Test
+    fun pendingRegistrationIsIgnoredAfterShutdown() {
+        val logger = object : Logger {
+            override var minLevel = Logger.Level.Verbose
+            var onLog: (() -> Unit)? = null
 
-        assertEquals(
-            setOf<Application.ActivityLifecycleCallbacks>(systemCallbacks.activityCallbacks),
-            application.activityLifecycleCallbacks,
-        )
-        assertEquals(
-            (memoryCacheMaxSizePercent * memoryCacheMaxSize).toLong(),
-            memoryCache.maxSize,
-        )
+            override fun log(
+                tag: String,
+                level: Logger.Level,
+                message: String?,
+                throwable: Throwable?,
+            ) {
+                onLog?.invoke()
+            }
+        }
+        builder.logger(logger)
+        withCallbacks { callbacks ->
+            // Shut down once, after onTrimMemory obtains the loader but before registration.
+            logger.onLog = {
+                logger.onLog = null
+                callbacks.shutdown()
+            }
+            callbacks.hide()
+            assertNull(callbacks.application)
+            assertEquals(0, callbacks.registrations)
+            assertEquals(1024L, cache.maxSize)
+        }
+    }
 
-        launchActivity { activity: ViewTestActivity ->
-            assertTrue(application.activityLifecycleCallbacks.isEmpty())
-            assertEquals(memoryCacheMaxSize, memoryCache.initialMaxSize)
-            assertEquals(memoryCacheMaxSize, memoryCache.maxSize)
+    @Test
+    fun optingOutSkipsActivityCallbacks() {
+        builder.memoryCacheMaxSizePercentWhileInBackground(1.0)
+        withCallbacks { callbacks ->
+            callbacks.hide()
+            assertEquals(1024L, cache.maxSize)
+            assertEquals(0, callbacks.registrations)
+        }
+    }
+
+    @Test
+    fun weakOnlyCacheSkipsActivityCallbacks() {
+        builder.memoryCache(MemoryCache.Builder().strongReferencesEnabled(false).build())
+        withCallbacks { callbacks ->
+            callbacks.hide()
+            assertEquals(0, callbacks.registrations)
+        }
+    }
+
+    @Test
+    fun trimmingIgnoresADisabledCache() {
+        builder.memoryCache(null)
+        withCallbacks { it.assertTrimIgnored() }
+    }
+
+    @Test
+    fun trimmingDoesNotInitializeAnUnusedCache() {
+        var initialized = false
+        builder.memoryCache {
+            initialized = true
+            cache
+        }
+        withCallbacks { callbacks ->
+            callbacks.assertTrimIgnored()
+            assertFalse(initialized)
+        }
+    }
+
+    private fun AndroidSystemCallbacks.assertTrimIgnored() {
+        onTrimMemory(TRIM_MEMORY_RUNNING_LOW)
+        hide()
+        onTrimMemory(TRIM_MEMORY_BACKGROUND)
+        assertEquals(0, registrations)
+    }
+
+    private val AndroidSystemCallbacks.registrations: Int
+        get() = (context.applicationContext as TestApplication)
+            .activityLifecycleCallbacks.count { it === this }
+
+    private fun AndroidSystemCallbacks.hide() {
+        onTrimMemory(TRIM_MEMORY_UI_HIDDEN)
+    }
+
+    private fun withCallbacks(block: (AndroidSystemCallbacks) -> Unit) {
+        val loader = builder.build() as RealImageLoader
+        val callbacks = AndroidSystemCallbacks(loader)
+        callbacks.registerMemoryPressureCallbacks()
+        try {
+            block(callbacks)
+        } finally {
+            callbacks.shutdown()
+            loader.shutdown()
         }
     }
 }

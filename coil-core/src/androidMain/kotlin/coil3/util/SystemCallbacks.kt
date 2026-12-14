@@ -8,10 +8,10 @@ import android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
 import android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE
 import android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
 import android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
-import android.content.Context
 import android.content.res.Configuration
 import coil3.RealImageLoader
 import coil3.annotation.VisibleForTesting
+import coil3.memory.MemoryCache
 import coil3.memoryCacheMaxSizePercentWhileInBackground
 
 internal actual fun SystemCallbacks(
@@ -30,117 +30,95 @@ internal actual fun SystemCallbacks(
  */
 @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
 internal class AndroidSystemCallbacks(
-    strongImageLoaderReference: RealImageLoader,
-) : SystemCallbacks {
-    @VisibleForTesting val imageLoader = WeakReference(strongImageLoaderReference)
-    @VisibleForTesting val activityCallbacks = ActivityCallbacks(strongImageLoaderReference)
-    @VisibleForTesting val componentCallbacks = ComponentCallbacks()
-    private var application: Context? = null
-    @VisibleForTesting var shutdown = false
+    imageLoader: RealImageLoader,
+) : SystemCallbacks, ComponentCallbacks2, DefaultActivityLifecycleCallbacks {
+    @VisibleForTesting val imageLoader = WeakReference(imageLoader)
+    @VisibleForTesting var application: Application? = null
         private set
 
-    @Synchronized
-    override fun registerMemoryPressureCallbacks() = withImageLoader { imageLoader ->
-        if (application != null) return@withImageLoader
+    // A shared memory cache can outlive its image loader. Keep a weak reference so we can restore its size.
+    private var memoryCache: WeakReference<MemoryCache>? = null
 
-        val application = imageLoader.options.application
+    @Synchronized
+    override fun registerMemoryPressureCallbacks() {
+        if (application != null) return
+        val options = imageLoader.get()?.options ?: return
+        val application = options.application
+        if (application !is Application) {
+            options.logger?.log(TAG, Logger.Level.Verbose) {
+                "Automatic memory cache size management is disabled in preview contexts."
+            }
+            return
+        }
         this.application = application
-        application.registerComponentCallbacks(componentCallbacks)
+        application.registerComponentCallbacks(this)
     }
 
     @Synchronized
     override fun shutdown() {
-        if (shutdown) return
-        shutdown = true
-
-        application?.let { application ->
-            activityCallbacks.unregister(application)
-            application.unregisterComponentCallbacks(componentCallbacks)
-        }
+        unregisterActivityCallbacks()
+        application?.unregisterComponentCallbacks(this)
+        application = null
         imageLoader.clear()
     }
 
-    private inline fun withImageLoader(block: (RealImageLoader) -> Unit) {
-        imageLoader.get()?.let(block) ?: shutdown()
+    override fun onTrimMemory(level: Int) {
+        val imageLoader = imageLoader.get() ?: return shutdown()
+        imageLoader.options.logger?.log(TAG, Logger.Level.Verbose) {
+            "trimMemory, level=$level"
+        }
+
+        // Skip trimming the memory cache if it hasn't been initialized yet.
+        if (imageLoader.options.memoryCacheLazy.isInitialized()) {
+            when {
+                level >= TRIM_MEMORY_BACKGROUND -> imageLoader.memoryCache?.clear()
+                level >= TRIM_MEMORY_UI_HIDDEN -> registerActivityCallbacks(imageLoader)
+                level >= TRIM_MEMORY_RUNNING_LOW -> imageLoader.memoryCache?.apply { trimToSize(size / 2) }
+            }
+        }
     }
 
-    inner class ActivityCallbacks(
-        strongImageLoaderReference: RealImageLoader,
-    ) : DefaultActivityLifecycleCallbacks {
-        private val backgroundMaxSizePercent = strongImageLoaderReference.options
-            .memoryCacheMaxSizePercentWhileInBackground
+    @Synchronized
+    private fun registerActivityCallbacks(imageLoader: RealImageLoader) {
+        if (this.memoryCache != null) return
 
-        fun register(context: Context) {
-            if (backgroundMaxSizePercent == 1.0) {
-                return
-            }
+        val application = application ?: return
+        val percent = imageLoader.options.memoryCacheMaxSizePercentWhileInBackground
+        if (percent == 1.0) return
 
-            (context.applicationContext as Application).registerActivityLifecycleCallbacks(this)
+        val memoryCache = imageLoader.memoryCache ?: return
+        val initialMaxSize = memoryCache.initialMaxSize
+        if (initialMaxSize == 0L) return
 
-            // Restrict the image loader's maximum memory cache size.
-            withImageLoader { imageLoader ->
-                imageLoader.memoryCache?.apply {
-                    maxSize = (backgroundMaxSizePercent * initialMaxSize).toLong()
+        memoryCache.maxSize = (percent * initialMaxSize).toLong()
+        this.memoryCache = WeakReference(memoryCache)
+        application.registerActivityLifecycleCallbacks(this)
 
-                    imageLoader.options.logger?.log(TAG, Logger.Level.Verbose) {
-                        "Restricting $this's max size to $maxSize bytes."
-                    }
-                }
-            }
+        imageLoader.options.logger?.log(TAG, Logger.Level.Verbose) {
+            "Restricting $memoryCache's max size to ${memoryCache.maxSize} bytes."
         }
-
-        fun unregister(context: Context) {
-            if (backgroundMaxSizePercent == 1.0) {
-                return
-            }
-
-            (context.applicationContext as Application).unregisterActivityLifecycleCallbacks(this)
-
-            // Restore the image loader's maximum memory cache size.
-            withImageLoader { imageLoader ->
-                imageLoader.memoryCache?.apply {
-                    maxSize = initialMaxSize
-
-                    imageLoader.options.logger?.log(TAG, Logger.Level.Verbose) {
-                        "Restoring $this's max size to $maxSize bytes."
-                    }
-                }
-            }
-        }
-
-        override fun onActivityStarted(activity: Activity) = unregister(activity)
     }
 
-    inner class ComponentCallbacks : ComponentCallbacks2 {
+    @Synchronized
+    private fun unregisterActivityCallbacks() {
+        val memoryCacheReference = this.memoryCache ?: return
+        this.memoryCache = null
+        application?.unregisterActivityLifecycleCallbacks(this)
 
-        override fun onTrimMemory(level: Int) = synchronized(this@AndroidSystemCallbacks) {
-            withImageLoader { imageLoader ->
-                imageLoader.options.logger?.log(TAG, Logger.Level.Verbose) {
-                    "trimMemory, level=$level"
-                }
+        val memoryCache = memoryCacheReference.get() ?: return
+        memoryCache.maxSize = memoryCache.initialMaxSize
 
-                when {
-                    level >= TRIM_MEMORY_BACKGROUND -> {
-                        // The app is in the background and is in the queue to be killed.
-                        imageLoader.memoryCache?.clear()
-                    }
-                    level >= TRIM_MEMORY_UI_HIDDEN -> {
-                        // The app is in the background.
-                        activityCallbacks.register(imageLoader.options.application)
-                    }
-                    level >= TRIM_MEMORY_RUNNING_LOW -> {
-                        // The app is in the foreground, but is running low on memory.
-                        imageLoader.memoryCache?.apply { trimToSize(size / 2) }
-                    }
-                }
-            }
+        imageLoader.get()?.options?.logger?.log(TAG, Logger.Level.Verbose) {
+            "Restoring $memoryCache's max size to ${memoryCache.maxSize} bytes."
         }
+    }
 
-        override fun onLowMemory() = onTrimMemory(TRIM_MEMORY_COMPLETE)
+    override fun onActivityStarted(activity: Activity) = unregisterActivityCallbacks()
 
-        override fun onConfigurationChanged(
-            newConfig: Configuration,
-        ) = synchronized(this@AndroidSystemCallbacks) { withImageLoader {} }
+    override fun onLowMemory() = onTrimMemory(TRIM_MEMORY_COMPLETE)
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        if (imageLoader.get() == null) shutdown()
     }
 
     private companion object {
