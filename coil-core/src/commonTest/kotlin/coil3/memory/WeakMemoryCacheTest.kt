@@ -8,6 +8,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class WeakMemoryCacheTest {
 
@@ -133,6 +134,27 @@ class WeakMemoryCacheTest {
         weakMemoryCache.garbageCollect(imageSmall)
 
         assertNull(weakMemoryCache.get(Key("key")))
+    }
+
+    @Test
+    fun cleanUpIntervalScalesWithTheNumberOfKeys() {
+        val live = reference(FakeImage())
+        repeat(100) { weakMemoryCache.set(Key("$it"), live, emptyMap(), live.size) }
+        weakMemoryCache.cleanUp()
+
+        val staleKey = Key("stale")
+        val stale = reference(FakeImage())
+        weakMemoryCache.set(staleKey, stale, emptyMap(), stale.size)
+        weakMemoryCache.garbageCollect(stale)
+
+        repeat(50) { weakMemoryCache.set(Key("new$it"), live, emptyMap(), live.size) }
+        assertTrue(staleKey in weakMemoryCache.cache)
+
+        // The next scan must still happen even if every write adds a new key.
+        repeat(50) { weakMemoryCache.set(Key("more$it"), live, emptyMap(), live.size) }
+        assertTrue(staleKey !in weakMemoryCache.cache)
+        assertEquals(200, weakMemoryCache.keys.size)
+        assertEquals(live, weakMemoryCache.get(Key("0"))?.image)
     }
 
     @Test
