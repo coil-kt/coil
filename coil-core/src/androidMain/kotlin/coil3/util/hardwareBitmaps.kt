@@ -213,5 +213,7 @@ private val IS_DEVICE_BLOCKED = when (SDK_INT) {
         )
     }
 
+    33 -> Build.DEVICE == "t950s_be311" // HY300 projectors (Amlogic txhd2)
+
     else -> false
 }
