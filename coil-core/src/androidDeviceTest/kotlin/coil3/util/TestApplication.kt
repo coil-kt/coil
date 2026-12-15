@@ -3,7 +3,7 @@ package coil3.util
 import android.app.Application
 
 class TestApplication : Application() {
-    val activityLifecycleCallbacks = mutableSetOf<ActivityLifecycleCallbacks>()
+    val activityLifecycleCallbacks = mutableListOf<ActivityLifecycleCallbacks>()
 
     override fun registerActivityLifecycleCallbacks(callback: ActivityLifecycleCallbacks) {
         super.registerActivityLifecycleCallbacks(callback)
