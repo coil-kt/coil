@@ -113,6 +113,8 @@ jobs:
                   api-level: ${{ matrix.api-level }}
                   arch: x86_64
                   target: default
+                  # API 24 tests can hang on Intel runners with two emulator cores.
+                  cores: ${{ matrix.api-level == 24 && 1 || 2 }}
                   script: mv .github/debug.keystore ~/.android; ./gradlew connectedDebugAndroidTest connectedAndroidDeviceTest
 
     build-samples:
