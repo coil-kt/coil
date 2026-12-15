@@ -1,6 +1,9 @@
 package coil3.compose.internal
 
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.startCoroutine
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -17,8 +20,12 @@ import kotlinx.coroutines.launch
 internal fun CoroutineScope.launchWithDeferredDispatch(
     block: suspend CoroutineScope.() -> Unit,
 ): Job {
-    val originalDispatcher = coroutineContext.dispatcher
-    if (originalDispatcher == null || originalDispatcher == Dispatchers.Unconfined) {
+    val originalDispatcher = when (val interceptor = coroutineContext[ContinuationInterceptor]) {
+        null -> Dispatchers.Unconfined
+        is CoroutineDispatcher -> interceptor
+        else -> InterceptorDispatcher(interceptor)
+    }
+    if (originalDispatcher == Dispatchers.Unconfined) {
         return launch(
             context = Dispatchers.Unconfined,
             start = CoroutineStart.UNDISPATCHED,
@@ -30,6 +37,19 @@ internal fun CoroutineScope.launchWithDeferredDispatch(
             start = CoroutineStart.UNDISPATCHED,
             block = block,
         )
+    }
+}
+
+/**
+ * Compose UI tests wrap their dispatcher in a [ContinuationInterceptor]. Resume through that
+ * interceptor after a dispatcher change, while still resolving layout constraints immediately.
+ */
+private class InterceptorDispatcher(
+    private val interceptor: ContinuationInterceptor,
+) : CoroutineDispatcher() {
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+        val completion = Continuation<Unit>(context + interceptor) { it.getOrThrow() }
+        suspend { block.run() }.startCoroutine(completion)
     }
 }
 
