@@ -152,6 +152,7 @@ class WeakMemoryCacheTest {
 
         // The next scan must still happen even if every write adds a new key.
         repeat(50) { weakMemoryCache.set(Key("more$it"), live, emptyMap(), live.size) }
+        assertTrue(staleKey !in weakMemoryCache.cache)
         assertEquals(200, weakMemoryCache.keys.size)
         assertEquals(live, weakMemoryCache.get(Key("0"))?.image)
     }
