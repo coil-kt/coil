@@ -51,7 +51,6 @@ internal fun AutoCloseable.closeQuietly() {
 internal val EMPTY_IMAGE_FACTORY: (ImageRequest) -> Image? = { null }
 
 /** Same as [ComponentRegistry.key], but with extra logging. */
-@Suppress("UNCHECKED_CAST")
 internal fun ComponentRegistry.key(
     data: Any,
     options: Options,
@@ -59,20 +58,42 @@ internal fun ComponentRegistry.key(
     tag: String,
 ): String? {
     var hasKeyerForType = false
+    findKey(eagerKeyers, data, options) { hasKeyerForType = true }?.let { return it }
+    if (hasLazyKeyers) {
+        findKey(resolveLazyKeyers(), data, options) { hasKeyerForType = true }?.let { return it }
+    }
+    if (!hasKeyerForType) {
+        logMissingKeyer(data, logger, tag)
+    }
+    return null
+}
+
+@Suppress("UNCHECKED_CAST")
+internal inline fun findKey(
+    keyers: List<Pair<Keyer<out Any>, KClass<out Any>>>,
+    data: Any,
+    options: Options,
+    onTypeMatch: () -> Unit = {},
+): String? {
     keyers.forEachIndices { (keyer, type) ->
         if (type.isInstance(data)) {
-            hasKeyerForType = true
+            onTypeMatch()
             (keyer as Keyer<Any>).key(data, options)?.let { return it }
         }
     }
-    if (!hasKeyerForType) {
-        logger?.log(tag, Logger.Level.Warn) {
-            "No keyer is registered for data with type '${data::class.simpleName}'. " +
-                "Register Keyer<${data::class.simpleName}> in the component registry to " +
-                "cache the output image in the memory cache."
-        }
-    }
     return null
+}
+
+internal fun logMissingKeyer(
+    data: Any,
+    logger: Logger?,
+    tag: String,
+) {
+    logger?.log(tag, Logger.Level.Warn) {
+        "No keyer is registered for data with type '${data::class.simpleName}'. " +
+            "Register Keyer<${data::class.simpleName}> in the component registry to " +
+            "cache the output image in the memory cache."
+    }
 }
 
 internal fun ComponentRegistry.Builder.addFirst(

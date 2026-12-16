@@ -23,6 +23,7 @@ import coil3.request.SuccessResult
 import coil3.target.Target
 import coil3.util.ErrorResult
 import coil3.util.FetcherServiceLoaderTarget
+import coil3.util.KeyerServiceLoaderTarget
 import coil3.util.Logger
 import coil3.util.ServiceLoaderComponentRegistry
 import coil3.util.SystemCallbacks
@@ -256,7 +257,17 @@ internal fun ComponentRegistry.Builder.addServiceLoaderComponents(
     options: RealImageLoader.Options,
 ): ComponentRegistry.Builder {
     if (options.serviceLoaderEnabled) {
-        // Delay reading the fetchers and decoders until the fetching/decoding stage.
+        // Delay reading the keyers, fetchers, and decoders until the cache miss/fetching/decoding stage.
+        addKeyers {
+            ServiceLoaderComponentRegistry.keyers
+                .sortedByDescending { it.priority() }
+                .mapNotNullIndices { target ->
+                    target as KeyerServiceLoaderTarget<Any>
+                    val keyer = target.keyer() ?: return@mapNotNullIndices null
+                    val type = target.type() ?: return@mapNotNullIndices null
+                    keyer to type
+                }
+        }
         addFetcherFactories {
             ServiceLoaderComponentRegistry.fetchers
                 .sortedByDescending { it.priority() }
