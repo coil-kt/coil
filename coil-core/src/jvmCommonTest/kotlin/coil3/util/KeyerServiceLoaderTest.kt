@@ -59,114 +59,58 @@ internal class NullTypeServiceLoaderTarget : KeyerServiceLoaderTarget<ServiceLoa
 
 class KeyerServiceLoaderTest : RobolectricTest() {
 
-    @Test
-    fun `jvm ServiceLoader discovers keyers respects priority and skips nulls`() = runTest {
-        var fetchCount = 0
-        val imageLoader = ImageLoader.Builder(context)
-            .diskCache(null)
-            .components {
-                add(
-                    Fetcher.Factory<Any> { _, _, _ ->
-                        Fetcher {
-                            fetchCount++
-                            ImageFetchResult(
-                                image = FakeImage(),
-                                isSampled = false,
-                                dataSource = DataSource.MEMORY,
-                            )
-                        }
-                    },
-                )
-            }
-            .build()
+    private fun newLoader(
+        serviceLoaderEnabled: Boolean = true,
+        onFetch: () -> Unit = {},
+        configure: ComponentRegistry.Builder.() -> Unit = {},
+    ) = ImageLoader.Builder(context)
+        .diskCache(null)
+        .serviceLoaderEnabled(serviceLoaderEnabled)
+        .components {
+            configure()
+            add(
+                Fetcher.Factory<Any> { _, _, _ ->
+                    Fetcher {
+                        onFetch()
+                        ImageFetchResult(FakeImage(), isSampled = false, dataSource = DataSource.MEMORY)
+                    }
+                },
+            )
+        }
+        .build()
 
-        // ServiceLoader discovers TestKeyerServiceLoaderTarget and caches on second request.
-        val first = imageLoader.execute(
-            ImageRequest.Builder(context)
-                .data(ServiceLoadedKeyData("1"))
-                .build(),
-        )
+    @Test
+    fun `jvm ServiceLoader discovers keyers respects priority skips nulls and honors overrides`() = runTest {
+        var fetchCount = 0
+        val loader = newLoader(onFetch = { fetchCount++ })
+
+        val first = loader.execute(ImageRequest.Builder(context).data(ServiceLoadedKeyData("1")).build())
         assertIs<SuccessResult>(first)
         assertEquals(MemoryCache.Key("service:1"), first.memoryCacheKey)
         assertEquals(1, fetchCount)
 
-        val second = imageLoader.execute(
-            ImageRequest.Builder(context)
-                .data(ServiceLoadedKeyData("1"))
-                .build(),
-        )
+        val second = loader.execute(ImageRequest.Builder(context).data(ServiceLoadedKeyData("1")).build())
         assertIs<SuccessResult>(second)
         assertEquals(DataSource.MEMORY_CACHE, second.dataSource)
         assertEquals(1, fetchCount)
 
-        // Higher priority target wins; null keyer/type targets are skipped gracefully.
-        val priorityResult = imageLoader.execute(
-            ImageRequest.Builder(context)
-                .data(PriorityServiceLoadedKeyData("p"))
-                .build(),
-        )
-        assertIs<SuccessResult>(priorityResult)
-        assertEquals(MemoryCache.Key("high:p"), priorityResult.memoryCacheKey)
-    }
+        val priority = loader.execute(
+            ImageRequest.Builder(context).data(PriorityServiceLoadedKeyData("p")).build(),
+        ) as SuccessResult
+        assertEquals(MemoryCache.Key("high:p"), priority.memoryCacheKey)
 
-    @Test
-    fun `explicit keyer overrides service loaded keyer`() = runTest {
-        val imageLoader = ImageLoader.Builder(context)
-            .diskCache(null)
-            .components {
-                add(Keyer { data: ServiceLoadedKeyData, _ -> "explicit:${data.id}" })
-                add(
-                    Fetcher.Factory<ServiceLoadedKeyData> { _, _, _ ->
-                        Fetcher {
-                            ImageFetchResult(
-                                image = FakeImage(),
-                                isSampled = false,
-                                dataSource = DataSource.MEMORY,
-                            )
-                        }
-                    },
-                )
-            }
-            .build()
+        val overridden = newLoader {
+            add(Keyer { data: ServiceLoadedKeyData, _ -> "explicit:${data.id}" })
+        }.execute(ImageRequest.Builder(context).data(ServiceLoadedKeyData("o")).build()) as SuccessResult
+        assertEquals(MemoryCache.Key("explicit:o"), overridden.memoryCacheKey)
 
-        val result = imageLoader.execute(
-            ImageRequest.Builder(context)
-                .data(ServiceLoadedKeyData("override"))
-                .build(),
-        )
-        assertIs<SuccessResult>(result)
-        assertEquals(MemoryCache.Key("explicit:override"), result.memoryCacheKey)
-    }
-
-    @Test
-    fun `serviceLoaderEnabled false disables service loaded keyers`() = runTest {
-        val imageLoader = ImageLoader.Builder(context)
-            .diskCache(null)
-            .serviceLoaderEnabled(false)
-            .components {
-                add(
-                    Fetcher.Factory<ServiceLoadedKeyData> { _, _, _ ->
-                        Fetcher {
-                            ImageFetchResult(
-                                image = FakeImage(),
-                                isSampled = false,
-                                dataSource = DataSource.MEMORY,
-                            )
-                        }
-                    },
-                )
-            }
-            .build()
-
-        val result = imageLoader.execute(
-            ImageRequest.Builder(context)
-                .data(ServiceLoadedKeyData("disabled"))
-                .build(),
-        )
-        assertIs<SuccessResult>(result)
-        assertNull(result.memoryCacheKey)
+        val disabledLoader = newLoader(serviceLoaderEnabled = false)
+        val disabled = disabledLoader.execute(
+            ImageRequest.Builder(context).data(ServiceLoadedKeyData("off")).build(),
+        ) as SuccessResult
+        assertNull(disabled.memoryCacheKey)
         assertTrue(ServiceLoaderComponentRegistry.keyers.isNotEmpty())
-        assertFalse(imageLoader.components.keyers.any { it.second == ServiceLoadedKeyData::class })
+        assertFalse(disabledLoader.components.keyers.any { it.second == ServiceLoadedKeyData::class })
     }
 
     @Test

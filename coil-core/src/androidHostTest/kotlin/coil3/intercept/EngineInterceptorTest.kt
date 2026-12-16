@@ -162,7 +162,7 @@ class EngineInterceptorTest : RobolectricTest() {
         var fetchCount = 0
 
         val imageView = object : ImageView(context) {
-            override fun isAttachedToWindow(): Boolean {
+            private fun recordThread(): Boolean {
                 if (initThread.get() != null) {
                     synchronized(viewCheckThreadsAfterInit) {
                         viewCheckThreadsAfterInit += Thread.currentThread()
@@ -171,14 +171,8 @@ class EngineInterceptorTest : RobolectricTest() {
                 return true
             }
 
-            override fun isHardwareAccelerated(): Boolean {
-                if (initThread.get() != null) {
-                    synchronized(viewCheckThreadsAfterInit) {
-                        viewCheckThreadsAfterInit += Thread.currentThread()
-                    }
-                }
-                return true
-            }
+            override fun isAttachedToWindow() = recordThread()
+            override fun isHardwareAccelerated() = recordThread()
         }
 
         val imageLoader = ImageLoader.Builder(context)
