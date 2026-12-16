@@ -50,24 +50,6 @@ internal fun AutoCloseable.closeQuietly() {
 
 internal val EMPTY_IMAGE_FACTORY: (ImageRequest) -> Image? = { null }
 
-/** Same as [ComponentRegistry.key], but with extra logging. */
-internal fun ComponentRegistry.key(
-    data: Any,
-    options: Options,
-    logger: Logger?,
-    tag: String,
-): String? {
-    var hasKeyerForType = false
-    findKey(eagerKeyers, data, options) { hasKeyerForType = true }?.let { return it }
-    if (hasLazyKeyers) {
-        findKey(resolveLazyKeyers(), data, options) { hasKeyerForType = true }?.let { return it }
-    }
-    if (!hasKeyerForType) {
-        logMissingKeyer(data, logger, tag)
-    }
-    return null
-}
-
 @Suppress("UNCHECKED_CAST")
 internal inline fun findKey(
     keyers: List<Pair<Keyer<out Any>, KClass<out Any>>>,

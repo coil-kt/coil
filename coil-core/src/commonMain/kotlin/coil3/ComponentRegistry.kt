@@ -35,6 +35,13 @@ class ComponentRegistry private constructor(
         lazy { (eagerKeyers + it.value).toImmutableList() }
     }
 
+    /**
+     * All registered [Keyer]s with explicit and built-in keyers ordered before service-loaded
+     * fallback keyers.
+     *
+     * Accessing this property initializes any lazy/service-loaded keyers on the calling thread.
+     * Avoid accessing it on the main thread when service loading is enabled.
+     */
     val keyers: List<Pair<Keyer<out Any>, KClass<out Any>>>
         get() = allKeyersLazy?.value ?: eagerKeyers
 
@@ -74,6 +81,10 @@ class ComponentRegistry private constructor(
 
     /**
      * Convert [data] to a string key using the registered [keyers].
+     *
+     * Explicit and built-in keyers are checked before lazy/service-loaded fallback keyers, which
+     * are initialized on demand only when no eager keyer produces a key. Calling this on the main
+     * thread with unmatched data can trigger service loading.
      *
      * @return The cache key, or 'null' if [data] should not be cached.
      */
