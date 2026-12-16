@@ -21,7 +21,7 @@ import org.junit.Before
 import org.junit.Test
 import org.robolectric.annotation.Config
 
-class RequestServiceTest : RobolectricTest() {
+class AndroidRequestServiceTest : RobolectricTest() {
 
     private lateinit var service: RequestService
 
@@ -39,15 +39,6 @@ class RequestServiceTest : RobolectricTest() {
         }
         val options = service.options(service.updateRequest(request), Size(100, 100))
         assertEquals(Precision.EXACT, options.precision)
-    }
-
-    @Test
-    fun `allowInexactSize - inexact precision`() {
-        val request = createRequest(context) {
-            precision(Precision.INEXACT)
-        }
-        val options = service.options(service.updateRequest(request), Size(100, 100))
-        assertEquals(Precision.INEXACT, options.precision)
     }
 
     @Test
@@ -98,30 +89,11 @@ class RequestServiceTest : RobolectricTest() {
     }
 
     @Test
-    fun `allowInexactSize - CustomTarget`() {
-        val request = createRequest(context) {
-            target { /* Empty. */ }
-            size(100, 100)
-        }
-        val options = service.options(service.updateRequest(request), Size(100, 100))
-        assertEquals(Precision.EXACT, options.precision)
-    }
-
-    @Test
     fun `allowInexactSize - CustomViewTarget`() {
         val request = createRequest(context) {
             target(object : ViewTarget<View> {
                 override val view = View(context)
             })
-        }
-        val options = service.options(service.updateRequest(request), Size(100, 100))
-        assertEquals(Precision.EXACT, options.precision)
-    }
-
-    @Test
-    fun `allowInexactSize - SizeResolver explicit`() {
-        val request = createRequest(context) {
-            size(100, 100)
         }
         val options = service.options(service.updateRequest(request), Size(100, 100))
         assertEquals(Precision.EXACT, options.precision)
