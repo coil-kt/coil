@@ -3,7 +3,6 @@ package coil3.decode
 import coil3.ColorImage
 import coil3.Image
 import coil3.ImageLoader
-import coil3.annotation.ExperimentalCoilApi
 import coil3.fetch.SourceFetchResult
 import coil3.request.Options
 import kotlin.jvm.JvmField
@@ -15,7 +14,6 @@ import kotlin.jvm.JvmField
  * This is useful for skipping the decoding step, for instance when you only want to preload to disk
  * and do not want to decode the image into memory.
  */
-@ExperimentalCoilApi
 class BlackholeDecoder(
     private val imageFactory: () -> Image,
 ) : Decoder {

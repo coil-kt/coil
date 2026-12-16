@@ -2,13 +2,11 @@
 
 package coil3.util
 
-import coil3.annotation.ExperimentalCoilApi
 import kotlin.jvm.JvmInline
 
 /**
  * An efficient container to store two [Int]s.
  */
-@ExperimentalCoilApi
 @JvmInline
 value class IntPair private constructor(private val value: Long) {
 
