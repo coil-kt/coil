@@ -6,6 +6,7 @@ import coil3.test.utils.context
 import coil3.toBitmap
 import coil3.util.IntPair
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
@@ -163,6 +164,51 @@ class ImageSizeExtractionTest {
             0xFF.toByte() + rotatedJpeg.copyOfRange(2, 38) +
             rotatedJpeg.copyOfRange(frameEnd, rotatedJpeg.size)
         assertEquals(IntPair(8, 16), getJpegSize(bytes))
+    }
+
+    private fun jpegWithDeferredHeight(tail: String): ByteArray {
+        // Clear the SOF height and replace EOI with the supplied end of the first scan.
+        val bytes = rotatedJpeg.copyOf(rotatedJpeg.size - 2)
+        bytes[bytes.indexOf(0xC0.toByte()) + 5] = 0
+        return bytes + tail.decodeHex().toByteArray()
+    }
+
+    @Test
+    fun jpegDecodesDeferredHeightWithOrientation() = runTest {
+        val bytes = jpegWithDeferredHeight("ffdc00040008ffd9")
+        val result = decodeBitmap(Options(context, size = Size(8, 8)), bytes)
+        result.image.toBitmap().use { bitmap ->
+            assertEquals(4, bitmap.width)
+            assertEquals(8, bitmap.height)
+        }
+    }
+
+    @Test
+    fun jpegDeferredHeightSkipsStuffedBytesRestartsAndFill() {
+        val bytes = jpegWithDeferredHeight("ff00dcffd0ffd7ffffdc00040123ffd9")
+        bytes[30] = 1 // No rotation.
+        val heightOffset = bytes.indexOf(0xC0.toByte()) + 4
+        assertEquals(IntPair(16, 0x123), getJpegSize(bytes))
+        assertEquals(1, bytes[heightOffset].toInt())
+        assertEquals(0x23, bytes[heightOffset + 1].toInt())
+    }
+
+    @Test
+    fun jpegInvalidDeferredHeightLeavesBytesUnchanged() {
+        val tails = listOf(
+            "ffd9", // Missing DNL.
+            "ffdc000400", // Truncated line count.
+            "ffdc00030008", // Short segment.
+            "ffdc00050008", // Truncated segment.
+            "ffdc00040000", // Zero lines.
+            "ffd9ffdc00040008", // DNL after the end of the image.
+        )
+        for (tail in tails) {
+            val bytes = jpegWithDeferredHeight(tail)
+            val original = bytes.copyOf()
+            assertEquals(UnspecifiedSize, getJpegSize(bytes), tail)
+            assertContentEquals(original, bytes, tail)
+        }
     }
 
     @Test

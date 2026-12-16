@@ -126,6 +126,7 @@ internal fun getJpegSize(bytes: ByteArray): IntPair {
 
     var offset = 2
     var size = UnspecifiedSize
+    var deferredHeightOffset = -1
     var swapDimensions: Boolean? = null
     while (offset <= bytes.size - 4) {
         val marker = bytes.int16(offset)
@@ -135,6 +136,13 @@ internal fun getJpegSize(bytes: ByteArray): IntPair {
         }
         if (marker == 0xFFD9u) break // End of image.
         if (marker == 0xFFDAu) { // Start of scan. EXIF can appear after the frame header.
+            if (deferredHeightOffset >= 0) {
+                val height = bytes.jpegLineCount(offset + 2) ?: return UnspecifiedSize
+                // Browsers require the height in the frame header. We own the encoded bytes.
+                bytes[deferredHeightOffset] = (height shr 8).toByte()
+                bytes[deferredHeightOffset + 1] = height.toByte()
+                size = IntPair(bytes.int16(deferredHeightOffset + 2).toInt(), height)
+            }
             return if (swapDimensions == true) size.swapped() else size
         }
 
@@ -151,13 +159,38 @@ internal fun getJpegSize(bytes: ByteArray): IntPair {
             in 0xFFC0u..0xFFCFu -> { // Start of frame.
                 if (length < 7) break
                 val height = bytes.int16(offset + 3)
-                val width = bytes.int16(offset + 5)
-                size = IntPair(width.toInt(), height.toInt())
+                if (height == 0u) {
+                    deferredHeightOffset = offset + 3
+                } else {
+                    val width = bytes.int16(offset + 5)
+                    size = IntPair(width.toInt(), height.toInt())
+                }
             }
         }
         offset += length
     }
     return size
+}
+
+// A zero frame height defers the line count to the DNL marker after the first scan.
+private fun ByteArray.jpegLineCount(scan: Int): Int? {
+    val length = int16(scan).toInt()
+    if (length !in 8..size - scan) return null
+
+    var offset = scan + length
+    while (offset <= size - 6) {
+        if (this[offset++] != 0xFF.toByte()) continue
+        when (this[offset].asInt()) {
+            0xFFu -> continue // Fill byte.
+            0x00u, in 0xD0u..0xD7u -> offset++ // Stuffed byte or restart marker.
+            0xDCu -> {
+                if (int16(offset + 1).toInt() !in 4..size - offset - 1) return null
+                return int16(offset + 3).toInt().takeIf { it > 0 }
+            }
+            else -> return null
+        }
+    }
+    return null
 }
 
 private fun IntPair.swapped() = IntPair(second, first)
