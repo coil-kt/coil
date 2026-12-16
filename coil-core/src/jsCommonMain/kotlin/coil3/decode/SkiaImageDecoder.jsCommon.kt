@@ -28,7 +28,8 @@ internal actual suspend fun decodeBitmap(
     options: Options,
     bytes: ByteArray,
 ): DecodeResult {
-    val (srcWidth, srcHeight) = getOriginalSize(bytes)
+    val encoded = EncodedImage(bytes)
+    val (srcWidth, srcHeight) = encoded.getOriginalSize()
     val (dstWidth, dstHeight) = DecodeUtils.computeDstSize(
         srcWidth = srcWidth,
         srcHeight = srcHeight,
@@ -53,7 +54,7 @@ internal actual suspend fun decodeBitmap(
     val outWidth = (multiplier * srcWidth).toInt()
     val outHeight = (multiplier * srcHeight).toInt()
 
-    val bitmap: Bitmap = decodeImageAsync(bytes, outWidth, outHeight)
+    val bitmap: Bitmap = decodeImageAsync(encoded.blob, outWidth, outHeight)
 
     return DecodeResult(
         image = bitmap.asImage(),
@@ -61,15 +62,20 @@ internal actual suspend fun decodeBitmap(
     )
 }
 
+internal class EncodedImage(val bytes: ByteArray) {
+    // Share the encoded data between EXIF sizing and the worker. On Wasm, toInt8Array copies it.
+    val blob = Blob(JsArray<JsAny?>().apply { set(0, bytes.toInt8Array()) })
+}
+
 // Reading PNG, JPEG, and WebP headers is faster than Image.makeFromEncoded(bytes).
-internal suspend fun getOriginalSize(bytes: ByteArray): IntPair {
-    val pngSize = getPngSize(bytes)
+internal suspend fun EncodedImage.getOriginalSize(): IntPair {
+    val pngSize = getPngSize()
     if (pngSize != UnspecifiedSize) return pngSize
 
-    val jpegSize = getJpegSize(bytes)
+    val jpegSize = getJpegSize()
     if (jpegSize != UnspecifiedSize) return jpegSize
 
-    val webpSize = getWebpSize(bytes)
+    val webpSize = getWebpSize()
     if (webpSize != UnspecifiedSize) return webpSize
 
     // Fallback for others
@@ -78,7 +84,7 @@ internal suspend fun getOriginalSize(bytes: ByteArray): IntPair {
     }
 }
 
-internal suspend fun getPngSize(bytes: ByteArray): IntPair {
+internal suspend fun EncodedImage.getPngSize(): IntPair {
     if (bytes.size < 24 || bytes.int32(0) != 0x8950_4E47u || bytes.int32(4) != 0x0D0A_1A0Au) {
         return UnspecifiedSize
     }
@@ -89,7 +95,7 @@ internal suspend fun getPngSize(bytes: ByteArray): IntPair {
         val length = bytes.int32(offset).toInt()
         if (length !in 0..bytes.size - offset - 12) break
         when (bytes.int32(offset + 4)) {
-            0x6558_4966u -> return getExifSize(bytes, size) // eXIf
+            0x6558_4966u -> return getExifSize(size) // eXIf
             0x4945_4E44u -> break // IEND
         }
         offset += length + 12
@@ -97,7 +103,7 @@ internal suspend fun getPngSize(bytes: ByteArray): IntPair {
     return size
 }
 
-internal suspend fun getJpegSize(bytes: ByteArray): IntPair {
+internal suspend fun EncodedImage.getJpegSize(): IntPair {
     if (bytes.size < 2 || int16(bytes[0], bytes[1]) != 0xFFD8u) return UnspecifiedSize
 
     var offset = 2
@@ -127,13 +133,13 @@ internal suspend fun getJpegSize(bytes: ByteArray): IntPair {
                 size = IntPair(width.toInt(), height.toInt())
             }
         }
-        if (hasExif && size != UnspecifiedSize) return getExifSize(bytes, size)
+        if (hasExif && size != UnspecifiedSize) return getExifSize(size)
         offset += length
     }
     return size
 }
 
-internal suspend fun getWebpSize(bytes: ByteArray): IntPair {
+internal suspend fun EncodedImage.getWebpSize(): IntPair {
     if (bytes.size < 30) return UnspecifiedSize
 
     // Check "RIFF" and "WEBP" signatures.
@@ -146,7 +152,7 @@ internal suspend fun getWebpSize(bytes: ByteArray): IntPair {
             val w = int24LE(bytes[24], bytes[25], bytes[26]).toInt() + 1
             val h = int24LE(bytes[27], bytes[28], bytes[29]).toInt() + 1
             val size = IntPair(w, h)
-            if (bytes[20].asInt() and 0x08u != 0u) getExifSize(bytes, size) else size
+            if (bytes[20].asInt() and 0x08u != 0u) getExifSize(size) else size
         }
         0x5650_3820u -> { // "VP8" (Lossy WebP)
             // Check Sync Code "0x9D 0x01 0x2A"
@@ -169,11 +175,10 @@ internal suspend fun getWebpSize(bytes: ByteArray): IntPair {
 
 // Browsers differ in which formats they auto-orient. Use the browser's intrinsic size
 // for images with EXIF so our resize dimensions match createImageBitmap.
-private suspend fun getExifSize(bytes: ByteArray, fallback: IntPair): IntPair {
+private suspend fun EncodedImage.getExifSize(fallback: IntPair): IntPair {
     if (fallback.first == fallback.second) return fallback
 
     val image = newImage() ?: return fallback
-    val blob = Blob(JsArray<JsAny?>().apply { set(0, bytes.toInt8Array()) })
     val url = URL.createObjectURL(blob)
     try {
         return suspendCancellableCoroutine { continuation ->

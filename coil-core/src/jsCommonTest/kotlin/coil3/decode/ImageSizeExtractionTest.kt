@@ -26,25 +26,25 @@ class ImageSizeExtractionTest {
             "AAAAAAAAAAAAAAERITFh/9oACAEDAQE/EEtMSHQ2CR//xAAZEQEBAAMBAAAAAAAAAAAAAAABABExQWH/" +
             "2gAIAQIBAT8Q6VvS2QGL/8QAGhAAAwEAAwAAAAAAAAAAAAAAAAEhETFBUf/aAAgBAQABPxCvLSdjW8bD" +
             "41SmhXz6f//Z"
-        ).decodeBase64()!!.toByteArray()
+        ).decodeBase64Image()
     private val png = (
         "iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAAXNSR0IB2cksfwAAAARnQU1BAACxjwv8" +
             "YQUAAAAgY0hSTQAAeiYAAICEAAD6AAAAgOgAAHUwAADqYAAAOpgAABdwnLpRPAAAAAlwSFlzAAAuIwAA" +
             "LiMBeKU/dgAAAAd0SU1FB+oCCwkxF5yV/98AAABdSURBVBjTtc6xDcIwFATQ58iFC6QwhSX2iJiBnuUy" +
             "ARWTZAhkOpcpEihsRJfX/K+75gJudrNWwJORN1NXD9u5+C3ixcMRQh+d7lKGuoh9nbLzFcp3uT/LG3VR" +
             "Ps8KSNENWM+pI9YAAAAASUVORK5CYII="
-        ).decodeBase64()!!.toByteArray()
+        ).decodeBase64Image()
     private val webp = (
         "UklGRqIAAABXRUJQVlA4IJYAAADwAgCdASoKAAoAAMASJbACdLoAkQDpAPRJB8C1GwNIEAD+/6IdbkpT" +
             "r3YsZ4X/1vOP/VLJh8T8lz82YxIyGV47BcfOmEaVCS1fRi4yFYwxUOO1HZ89ljeH9gTrmUf/FaTKevz1" +
             "/G/8YFv+Dfdfb0/Jwsv/hyn3h7/R9ttfrBnO/3I985yfjf+MC2qOZeXV+Tcq/+CCAAA="
-        ).decodeBase64()!!.toByteArray()
+        ).decodeBase64Image()
     private val webp_VP8L = (
         "UklGRswAAABXRUJQVlA4TL8AAAAvCAACAE/BNpIkJ/NaWwIN+QeIy5EG20aSFPUxPpP9+uw++/OJUSRJ" +
             "iqqXQcL697e/4+v5DyAICAJgYAiAIIAwJcAIqAamgCTRn/zZtAuUCGT6pJG41LBDeCgnb7+oUvV3sr35" +
             "nodOn+ffzvqK0+T4beXQjyKC/CzNRlkCDCRJMpzttfds7vki+h/FNNY2+hirZe0QfQjlvA0iUMi87RtN" +
             "CVeZgXQEhDIIjv04E4UUON7vjkFKnN//xCAVSfdzAQA="
-        ).decodeBase64()!!.toByteArray()
+        ).decodeBase64Image()
     private val webp_VP8X = (
         "UklGRiQDAABXRUJQVlA4WAoAAAAgAAAABwAABwAASUNDUKACAAAAAAKgbGNtcwRAAABtbnRyUkdCIFhZ" +
             "WiAH6gADAAMAFQA7ACBhY3NwQVBQTAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA9tYAAQAAAADTLWxj" +
@@ -60,7 +60,7 @@ class ImageSizeExtractionTest {
             "AAgAAAAcAEcASQBNAFBtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJWUDggXgAAADAC" +
             "AJ0BKggACAAAwBIlsAJ0ugH4AALPcx3gAP7/uxe17up9/+aTPv/y6r/41ak0v5gXaD6ln/ZB83KC/1/p" +
             "vpt+76Zy/Bl2/uXv+ZqHfL4BJ6v8lOMxG+DLt/bsAAA="
-        ).decodeBase64()!!.toByteArray()
+        ).decodeBase64Image()
     private val bmp = (
         "Qk1uAgAAAAAAAIoAAAB8AAAACwAAAAsAAAABACAAAwAAAOQBAAATCwAAEwsAAAAAAAAAAAAAAAD/AAD/" +
             "AAD/AAAAAAAA/0JHUnMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
@@ -73,7 +73,7 @@ class ImageSizeExtractionTest {
             "AP8AAAH/AAAC/wICPv8VFXX/GRyi/xUYm/8ICmH/AAAB/wACAP8BAQD/AgAA/wAAAP8AAAH/AwI8/xoX" +
             "bv8YFoz/FBWG/wkKVf8AAAH/AAIA/wECAP8CAQD/AAEA/wABAP8BADf/CAJV/wQCbf8CAmj/AQFB/wAB" +
             "Bv8AAgD/AQIA/wIBAP8AAgD/AAIA/w=="
-        ).decodeBase64()!!.toByteArray()
+        ).decodeBase64Image()
 
     // 16x8 images with a black left half, a white right half, and EXIF orientation 6.
     private val rotatedJpeg = (
@@ -101,7 +101,7 @@ class ImageSizeExtractionTest {
             val bytes = rotatedJpeg.copyOf()
             bytes[30] = orientation.toByte() // TIFF orientation value, little endian.
             val expected = if (orientation in 5..8) IntPair(8, 16) else IntPair(16, 8)
-            assertEquals(expected, getOriginalSize(bytes), "Orientation $orientation")
+            assertEquals(expected, EncodedImage(bytes).getOriginalSize(), "Orientation $orientation")
         }
     }
 
@@ -112,14 +112,14 @@ class ImageSizeExtractionTest {
         val bytes = rotatedJpeg.copyOf(2) + rotatedJpeg.copyOfRange(38, frameEnd) +
             0xFF.toByte() + rotatedJpeg.copyOfRange(2, 38) +
             rotatedJpeg.copyOfRange(frameEnd, rotatedJpeg.size)
-        assertEquals(IntPair(8, 16), getJpegSize(bytes))
+        assertEquals(IntPair(8, 16), EncodedImage(bytes).getJpegSize())
     }
 
     @Test
     fun resizedImagesMatchBrowserOrientation() = runTest {
         val options = Options(context, size = Size(8, 8))
         for (bytes in listOf(rotatedJpeg, rotatedPng, rotatedWebp, prefixedWebp)) {
-            val result = decodeBitmap(options, bytes.copyOf())
+            val result = decodeBitmap(options, bytes)
             assertTrue(result.isSampled)
             result.image.toBitmap().use { bitmap ->
                 // Browsers can ignore EXIF in some formats. The white half should always
@@ -138,78 +138,81 @@ class ImageSizeExtractionTest {
     fun truncatedJpegSegments() = runTest {
         val sof = rotatedJpeg.indexOf(0xC0.toByte()) - 1
         for (length in 0 until sof + 13) {
-            assertEquals(UnspecifiedSize, getJpegSize(rotatedJpeg.copyOf(length)))
+            assertEquals(UnspecifiedSize, EncodedImage(rotatedJpeg.copyOf(length)).getJpegSize())
         }
         // The frame header is complete, but the browser cannot load the truncated image.
-        assertEquals(IntPair(16, 8), getJpegSize(rotatedJpeg.copyOf(sof + 13)))
+        assertEquals(IntPair(16, 8), EncodedImage(rotatedJpeg.copyOf(sof + 13)).getJpegSize())
     }
 
     @Test
     fun testPngSizeExtraction() = runTest {
-        assertEquals(UnspecifiedSize, getPngSize(jpeg))
-        assertEquals(UnspecifiedSize, getPngSize(webp))
-        assertEquals(UnspecifiedSize, getPngSize(webp_VP8X))
-        assertEquals(UnspecifiedSize, getPngSize(webp_VP8L))
-        assertEquals(UnspecifiedSize, getPngSize(bmp))
-        assertEquals(IntPair(10, 10), getPngSize(png))
+        assertEquals(UnspecifiedSize, jpeg.getPngSize())
+        assertEquals(UnspecifiedSize, webp.getPngSize())
+        assertEquals(UnspecifiedSize, webp_VP8X.getPngSize())
+        assertEquals(UnspecifiedSize, webp_VP8L.getPngSize())
+        assertEquals(UnspecifiedSize, bmp.getPngSize())
+        assertEquals(IntPair(10, 10), png.getPngSize())
     }
 
     @Test
     fun testJpegSizeExtraction() = runTest {
-        assertEquals(UnspecifiedSize, getJpegSize(png))
-        assertEquals(UnspecifiedSize, getJpegSize(webp))
-        assertEquals(UnspecifiedSize, getJpegSize(webp_VP8X))
-        assertEquals(UnspecifiedSize, getJpegSize(webp_VP8L))
-        assertEquals(UnspecifiedSize, getJpegSize(bmp))
-        assertEquals(IntPair(10, 10), getJpegSize(jpeg))
+        assertEquals(UnspecifiedSize, png.getJpegSize())
+        assertEquals(UnspecifiedSize, webp.getJpegSize())
+        assertEquals(UnspecifiedSize, webp_VP8X.getJpegSize())
+        assertEquals(UnspecifiedSize, webp_VP8L.getJpegSize())
+        assertEquals(UnspecifiedSize, bmp.getJpegSize())
+        assertEquals(IntPair(10, 10), jpeg.getJpegSize())
     }
 
     @Test
     fun testWebpSizeExtraction() = runTest {
-        assertEquals(UnspecifiedSize, getWebpSize(png))
-        assertEquals(UnspecifiedSize, getWebpSize(jpeg))
-        assertEquals(UnspecifiedSize, getWebpSize(bmp))
-        assertEquals(IntPair(10, 10), getWebpSize(webp))
-        assertEquals(IntPair(9, 9), getWebpSize(webp_VP8L))
-        assertEquals(IntPair(8, 8), getWebpSize(webp_VP8X))
+        assertEquals(UnspecifiedSize, png.getWebpSize())
+        assertEquals(UnspecifiedSize, jpeg.getWebpSize())
+        assertEquals(UnspecifiedSize, bmp.getWebpSize())
+        assertEquals(IntPair(10, 10), webp.getWebpSize())
+        assertEquals(IntPair(9, 9), webp_VP8L.getWebpSize())
+        assertEquals(IntPair(8, 8), webp_VP8X.getWebpSize())
     }
 
     @Test
     fun testShortHeaders() = runTest {
-        assertEquals(UnspecifiedSize, getPngSize(png.copyOf(23)))
-        assertEquals(IntPair(16, 8), getPngSize(rotatedPng.copyOf(48)))
-        assertEquals(UnspecifiedSize, getJpegSize(jpeg.copyOf(9)))
-        assertEquals(UnspecifiedSize, getWebpSize(webp.copyOf(29)))
-        assertEquals(UnspecifiedSize, getPngSize(byteArrayOf()))
-        assertEquals(UnspecifiedSize, getJpegSize(byteArrayOf()))
-        assertEquals(UnspecifiedSize, getWebpSize(byteArrayOf()))
+        assertEquals(UnspecifiedSize, EncodedImage(png.bytes.copyOf(23)).getPngSize())
+        assertEquals(IntPair(16, 8), EncodedImage(rotatedPng.copyOf(48)).getPngSize())
+        assertEquals(UnspecifiedSize, EncodedImage(jpeg.bytes.copyOf(9)).getJpegSize())
+        assertEquals(UnspecifiedSize, EncodedImage(webp.bytes.copyOf(29)).getWebpSize())
+        val empty = EncodedImage(byteArrayOf())
+        assertEquals(UnspecifiedSize, empty.getPngSize())
+        assertEquals(UnspecifiedSize, empty.getJpegSize())
+        assertEquals(UnspecifiedSize, empty.getWebpSize())
     }
 
     @Test
     fun testInvalidWebpHeaders() = runTest {
-        val invalidLossy = webp.copyOf().apply { this[23] = 0 }
-        val invalidLossless = webp_VP8L.copyOf().apply { this[20] = 0 }
-        val unknownChunk = webp.copyOf().apply { this[12] = 0 }
-        assertEquals(UnspecifiedSize, getWebpSize(invalidLossy))
-        assertEquals(UnspecifiedSize, getWebpSize(invalidLossless))
-        assertEquals(UnspecifiedSize, getWebpSize(unknownChunk))
+        val invalidLossy = webp.bytes.copyOf().apply { this[23] = 0 }
+        val invalidLossless = webp_VP8L.bytes.copyOf().apply { this[20] = 0 }
+        val unknownChunk = webp.bytes.copyOf().apply { this[12] = 0 }
+        assertEquals(UnspecifiedSize, EncodedImage(invalidLossy).getWebpSize())
+        assertEquals(UnspecifiedSize, EncodedImage(invalidLossless).getWebpSize())
+        assertEquals(UnspecifiedSize, EncodedImage(unknownChunk).getWebpSize())
     }
 
     @Test
     fun testSizeExtraction() = runTest {
-        assertEquals(IntPair(10, 10), getOriginalSize(jpeg))
-        assertEquals(IntPair(10, 10), getOriginalSize(png))
-        assertEquals(IntPair(10, 10), getOriginalSize(webp))
-        assertEquals(IntPair(9, 9), getOriginalSize(webp_VP8L))
-        assertEquals(IntPair(8, 8), getOriginalSize(webp_VP8X))
+        assertEquals(IntPair(10, 10), jpeg.getOriginalSize())
+        assertEquals(IntPair(10, 10), png.getOriginalSize())
+        assertEquals(IntPair(10, 10), webp.getOriginalSize())
+        assertEquals(IntPair(9, 9), webp_VP8L.getOriginalSize())
+        assertEquals(IntPair(8, 8), webp_VP8X.getOriginalSize())
     }
 
     @Test
     fun testDecodeImageAsync() = runTest {
-        decodeImageAsync(bmp.copyOf(), 11, 11).use { bitmap ->
+        decodeImageAsync(bmp.blob, 11, 11).use { bitmap ->
             assertEquals(11, bitmap.width)
             assertEquals(11, bitmap.height)
         }
-        assertEquals(IntPair(11, 11), getOriginalSize(bmp))
+        assertEquals(IntPair(11, 11), bmp.getOriginalSize())
     }
 }
+
+private fun String.decodeBase64Image() = EncodedImage(decodeBase64()!!.toByteArray())
