@@ -10,7 +10,9 @@ import coil3.decode.ImageSource
 import coil3.fetch.SourceFetchResult
 import coil3.gif.internal.WorkingBitmaps
 import coil3.request.Options
+import coil3.request.allowConversionToBitmap
 import coil3.request.maxBitmapSize
+import coil3.request.transformations
 import coil3.size.Precision
 import coil3.util.component1
 import coil3.util.component2
@@ -68,13 +70,17 @@ class AnimatedSkiaImageDecoder(
                 width = minOf(sourceImageInfo.width, outputImageInfo.width),
                 height = minOf(sourceImageInfo.height, outputImageInfo.height),
             )
-            if (frameCount == 1) {
+            // Bitmap transformations only need the first frame. Decode it directly so we don't
+            // start playback or allocate a frame buffer for an image that will be flattened.
+            val flatten = options.allowConversionToBitmap && options.transformations.isNotEmpty()
+            if (frameCount == 1 || flatten) {
                 return DecodeResult(
                     image = decodeStaticImage(
                         codec = codec,
                         decodeImageInfo = decodeImageInfo,
                         outputImageInfo = outputImageInfo,
-                        animatedTransformation = options.animatedTransformation,
+                        // Neither conversion policy nor animated transformations have cache keys.
+                        shareable = frameCount == 1 && options.animatedTransformation == null,
                     ),
                     isSampled = isSampled,
                 )
@@ -143,12 +149,12 @@ class AnimatedSkiaImageDecoder(
         codec: Codec,
         decodeImageInfo: ImageInfo,
         outputImageInfo: ImageInfo,
-        animatedTransformation: AnimatedTransformation?,
+        shareable: Boolean,
     ): BitmapImage {
         val workingBitmaps = WorkingBitmaps(
             decodeImageInfo = decodeImageInfo,
             outputImageInfo = outputImageInfo,
-            animatedTransformation = animatedTransformation,
+            animatedTransformation = options.animatedTransformation,
         )
         var retainedBitmap: Bitmap? = null
         try {
@@ -156,8 +162,7 @@ class AnimatedSkiaImageDecoder(
             val resultBitmap = workingBitmaps.prepareOutput()
             resultBitmap.setImmutable()
 
-            // AnimatedTransformation has no cache key to distinguish different transformations.
-            val image = resultBitmap.asImage(shareable = animatedTransformation == null)
+            val image = resultBitmap.asImage(shareable = shareable)
             // Keep the bitmap that backs the returned image open.
             retainedBitmap = resultBitmap
             return image
