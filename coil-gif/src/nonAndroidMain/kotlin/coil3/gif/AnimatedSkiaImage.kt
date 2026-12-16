@@ -196,9 +196,12 @@ class AnimatedSkiaImage internal constructor(
      *
      * Calling this before the first draw prevents automatic playback.
      */
-    fun stop() {
+    fun stop() = stop(null)
+
+    private fun stop(startTime: TimeMark?) {
         var notifyAnimationEnd = false
         val didStop = synchronized(frameLock) {
+            if (startTime != null && animationStartTime !== startTime) return@synchronized false
             val frame = when (animationState) {
                 AnimationState.IDLE -> firstBufferedFrameLocked()
                 AnimationState.STARTING ->
@@ -284,8 +287,7 @@ class AnimatedSkiaImage internal constructor(
         val invalidation = invalidateTick
 
         if (frameCount == 1) {
-            setBufferWindowStart(0)
-            canvas.drawFrame(0)
+            canvas.drawFrame(0, null)
             return
         }
 
@@ -311,15 +313,12 @@ class AnimatedSkiaImage internal constructor(
 
         if (isAnimationComplete) {
             val lastFrameIndex = frameCount - 1
-            setBufferWindowStart(lastFrameIndex)
-            if (!canvas.drawFrame(lastFrameIndex)) return
-            stop()
+            if (canvas.drawFrame(lastFrameIndex, startTime)) stop(startTime)
             return
         }
 
         val frameIndex = frameIndexAt(elapsedTimeMs)
-        setBufferWindowStart(frameIndex)
-        if (!canvas.drawFrame(frameIndex)) return
+        if (!canvas.drawFrame(frameIndex, startTime)) return
         prefetchFrames(frameIndex, iteration, startTime)
         scheduleInvalidation(frameIndex, iteration, startTime)
     }
@@ -345,14 +344,6 @@ class AnimatedSkiaImage internal constructor(
         return low
     }
 
-    private fun setBufferWindowStart(frameIndex: Int) {
-        synchronized(frameLock) {
-            if (animationState.canDecodeFrames) {
-                bufferWindowStart = frameIndex
-            }
-        }
-    }
-
     private fun beginAnimation() {
         val didBegin = synchronized(frameLock) {
             if (animationState != AnimationState.IDLE &&
@@ -372,9 +363,9 @@ class AnimatedSkiaImage internal constructor(
         if (didBegin) onAnimationStart?.invoke()
     }
 
-    private fun stopOnDecodeFailure(requester: FramePrefetcher?) {
+    private fun stopOnDecodeFailure(startTime: TimeMark?) {
         val notifyAnimationEnd = synchronized(frameLock) {
-            if (!canDecodeFramesLocked(requester)) return
+            if (!canDecodeFramesLocked(startTime)) return
             val frame = findBufferedFrameLocked(lastDrawnFrameIndex)
                 ?: lastBufferedFrameLocked()
                 ?: return
@@ -415,12 +406,15 @@ class AnimatedSkiaImage internal constructor(
     }
 
     /** Returns false if playback stopped or another draw superseded this frame. */
-    private fun Canvas.drawFrame(frameIndex: Int): Boolean {
+    private fun Canvas.drawFrame(frameIndex: Int, startTime: TimeMark?): Boolean {
+        synchronized(frameLock) {
+            if (canDecodeFramesLocked(startTime)) bufferWindowStart = frameIndex
+        }
         while (true) {
             synchronized(frameLock) {
                 // A concurrent draw can move the window while we decode. Retrying a frame
                 // outside that window would spin forever because ensureFrame discards it.
-                if (!animationState.canDecodeFrames || bufferWindowStart != frameIndex) {
+                if (!canDecodeFramesLocked(startTime) || bufferWindowStart != frameIndex) {
                     val frame = retainedFrame ?: findBufferedFrameLocked(lastDrawnFrameIndex)
                     frame?.let { drawImage(it.image, left = 0f, top = 0f) }
                     return false
@@ -433,10 +427,11 @@ class AnimatedSkiaImage internal constructor(
             }
 
             try {
-                ensureFrame(frameIndex)
+                ensureFrame(frameIndex, startTime)
             } catch (exception: Exception) {
-                if (!drawRetainedFrame()) throw exception
-                return false
+                // A failure stops the current playback. If it was superseded, draw the fallback
+                // above without failing the new playback.
+                if (synchronized(frameLock) { animationStartTime === startTime }) throw exception
             }
         }
     }
@@ -457,7 +452,9 @@ class AnimatedSkiaImage internal constructor(
                 EMPTY_PREFETCH_WINDOW
             }
             if ((this.prefetcher?.window ?: EMPTY_PREFETCH_WINDOW) == window) return
-            val prefetcher = this.prefetcher ?: FramePrefetcher().also { this.prefetcher = it }
+            val prefetcher = this.prefetcher ?: FramePrefetcher(startTime).also {
+                this.prefetcher = it
+            }
             prefetcher.window = window
             prefetcher
         }
@@ -505,15 +502,15 @@ class AnimatedSkiaImage internal constructor(
         } == count
     }
 
-    private fun ensureFrame(frameIndex: Int, requester: FramePrefetcher? = null) {
+    private fun ensureFrame(frameIndex: Int, startTime: TimeMark? = null) {
         try {
             synchronized(frameLock) {
-                if (!shouldDecodeFrameLocked(frameIndex, requester)) return
+                if (!shouldDecodeFrameLocked(frameIndex, startTime)) return
             }
 
             synchronized(decodeLock) {
                 val slot = synchronized(frameLock) {
-                    if (!shouldDecodeFrameLocked(frameIndex, requester)) return
+                    if (!shouldDecodeFrameLocked(frameIndex, startTime)) return
                     reserveDecodeSlotLocked()
                 }
 
@@ -523,7 +520,7 @@ class AnimatedSkiaImage internal constructor(
                     val decodedImage = decodeFrame(frameIndex, slot)
                     image = decodedImage
                     val replacedFrame = synchronized(frameLock) {
-                        if (canDecodeFramesLocked(requester) &&
+                        if (canDecodeFramesLocked(startTime) &&
                             isInBufferWindow(frameIndex, bufferWindowStart)
                         ) {
                             val replacedFrame = addBufferedFrameLocked(
@@ -549,18 +546,18 @@ class AnimatedSkiaImage internal constructor(
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: Exception) {
-            stopOnDecodeFailure(requester)
+            stopOnDecodeFailure(startTime)
             throw exception
         }
     }
 
-    private fun canDecodeFramesLocked(requester: FramePrefetcher?): Boolean {
+    private fun canDecodeFramesLocked(startTime: TimeMark?): Boolean {
         // An in-flight decode can finish after stop() or even after a subsequent start().
-        return animationState.canDecodeFrames && (requester == null || requester === prefetcher)
+        return animationState.canDecodeFrames && animationStartTime === startTime
     }
 
-    private fun shouldDecodeFrameLocked(frameIndex: Int, requester: FramePrefetcher?): Boolean {
-        return canDecodeFramesLocked(requester) &&
+    private fun shouldDecodeFrameLocked(frameIndex: Int, startTime: TimeMark?): Boolean {
+        return canDecodeFramesLocked(startTime) &&
             findBufferedFrameLocked(frameIndex) == null &&
             isInBufferWindow(frameIndex, bufferWindowStart)
     }
@@ -659,7 +656,7 @@ class AnimatedSkiaImage internal constructor(
         return bufferedFrames.lastOrNull { it != null }
     }
 
-    private inner class FramePrefetcher {
+    private inner class FramePrefetcher(startTime: TimeMark) {
 
         // A wakeup reads the latest window under frameLock, even when draws signal out of order.
         val wakeups = MutableSharedFlow<Unit>(
@@ -676,7 +673,7 @@ class AnimatedSkiaImage internal constructor(
                     currentCoroutineContext().ensureActive()
                     if (synchronized(frameLock) { window != request }) return@collect
                     try {
-                        ensureFrame(nextFrameIndex(frameIndex, offset), this@FramePrefetcher)
+                        ensureFrame(nextFrameIndex(frameIndex, offset), startTime)
                     } catch (exception: CancellationException) {
                         throw exception
                     } catch (_: Exception) {

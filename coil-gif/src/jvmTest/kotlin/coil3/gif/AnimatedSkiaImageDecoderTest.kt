@@ -576,6 +576,38 @@ class AnimatedSkiaImageDecoderTest {
     }
 
     @Test
+    fun failedDrawFromPreviousPlaybackDoesNotStopRestartedAnimation() = runTest {
+        val timeSource = FakeTimeSource()
+        lateinit var image: AnimatedSkiaImage
+        var decodedFrames = 0
+        val extras = ImageRequest.Builder(context)
+            .animatedTransformation {
+                if (++decodedFrames == 2) {
+                    image.stop()
+                    image.start()
+                    error("The previous draw failed")
+                }
+                PixelOpacity.UNCHANGED
+            }
+            .build()
+            .extras
+        val result = decode(
+            resource = "animated_infinite.gif",
+            timeSource = timeSource,
+            bufferedFramesCount = 1,
+            options = Options(context, extras = extras),
+        )
+        image = assertIs<AnimatedSkiaImage>(result.image)
+        assertFrameIsSimilar(result, frame = 1)
+        timeSource.advanceBy(400.milliseconds)
+        assertFrameIsSimilar(result, frame = 1)
+        assertTrue(image.isRunning())
+        assertFrameIsSimilar(result, frame = 1)
+        timeSource.advanceBy(400.milliseconds)
+        assertFrameIsSimilar(result, frame = 2)
+    }
+
+    @Test
     fun failureDuringCancelledPrefetchDoesNotPreventRestart() = runTest {
         val timeSource = FakeTimeSource()
         lateinit var image: AnimatedSkiaImage
