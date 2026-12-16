@@ -138,6 +138,24 @@ class ImageSizeExtractionTest {
     }
 
     @Test
+    fun jpegUsesOnlyTheFirstExifSegment() {
+        // Prepend an EXIF segment with ImageWidth but no Orientation.
+        val first = rotatedJpeg.copyOfRange(2, 38).apply {
+            this[20] = 0 // Change the tag from 0x0112 to 0x0100.
+            this[28] = 16
+        }
+        val bytes = rotatedJpeg.copyOf(2) + first + rotatedJpeg.copyOfRange(2, rotatedJpeg.size)
+        assertEquals(IntPair(16, 8), getJpegSize(bytes))
+    }
+
+    @Test
+    fun jpegSkipsNonExifApp1Segments() {
+        val app1 = "ffe1000674657374".decodeHex().toByteArray()
+        val bytes = rotatedJpeg.copyOf(2) + app1 + rotatedJpeg.copyOfRange(2, rotatedJpeg.size)
+        assertEquals(IntPair(8, 16), getJpegSize(bytes))
+    }
+
+    @Test
     fun jpegExifAfterFrameHeader() {
         // Move the APP1 segment after SOF and add a fill byte before the marker.
         val frameEnd = rotatedJpeg.indexOf(0xC0.toByte()) + 12
@@ -145,6 +163,12 @@ class ImageSizeExtractionTest {
             0xFF.toByte() + rotatedJpeg.copyOfRange(2, 38) +
             rotatedJpeg.copyOfRange(frameEnd, rotatedJpeg.size)
         assertEquals(IntPair(8, 16), getJpegSize(bytes))
+    }
+
+    @Test
+    fun pngIgnoresExifWithInvalidCrc() = runTest {
+        val bytes = rotatedPng.copyOf().apply { this[67] = 0 } // Corrupt only the eXIf CRC.
+        assertEquals(IntPair(16, 8), getPngSize(bytes))
     }
 
     @Test

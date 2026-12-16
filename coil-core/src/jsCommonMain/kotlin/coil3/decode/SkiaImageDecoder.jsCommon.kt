@@ -89,8 +89,10 @@ internal suspend fun getPngSize(bytes: ByteArray): IntPair {
         if (length !in 0..bytes.size - offset - 12) break
         when (bytes.int32(offset + 4)) {
             0x6558_4966u -> { // eXIf
-                val orientation = bytes.tiffOrientation(offset + 8, offset + 8 + length)
-                return if (orientation in 5..8 && rotatesPng.await()) size.swapped() else size
+                val end = offset + 8 + length
+                if (bytes.tiffOrientation(offset + 8, end) !in 5..8) return size
+                if (bytes.crc32(offset + 4, end) != bytes.int32(end)) return size
+                return if (rotatesPng.await()) size.swapped() else size
             }
             0x4944_4154u, 0x4945_4E44u -> break // IDAT or IEND
         }
@@ -99,12 +101,32 @@ internal suspend fun getPngSize(bytes: ByteArray): IntPair {
     return size
 }
 
+private val crc32Table by lazy {
+    IntArray(256) { value ->
+        var crc = value.toUInt()
+        repeat(8) {
+            crc = if (crc and 1u != 0u) (crc shr 1) xor 0xEDB8_8320u else crc shr 1
+        }
+        crc.toInt()
+    }
+}
+
+// PNG checksums cover the chunk type and data, excluding the length.
+private fun ByteArray.crc32(start: Int, end: Int): UInt {
+    val table = crc32Table
+    var crc = -1
+    for (i in start until end) {
+        crc = (crc ushr 8) xor table[(crc xor this[i].toInt()) and 0xFF]
+    }
+    return crc.inv().toUInt()
+}
+
 internal fun getJpegSize(bytes: ByteArray): IntPair {
     if (bytes.size < 2 || bytes.int16(0) != 0xFFD8u) return UnspecifiedSize
 
     var offset = 2
     var size = UnspecifiedSize
-    var orientation = 0
+    var swapDimensions: Boolean? = null
     while (offset <= bytes.size - 4) {
         val marker = bytes.int16(offset)
         if (marker == 0xFFFFu) { // Fill byte.
@@ -113,7 +135,7 @@ internal fun getJpegSize(bytes: ByteArray): IntPair {
         }
         if (marker == 0xFFD9u) break // End of image.
         if (marker == 0xFFDAu) { // Start of scan. EXIF can appear after the frame header.
-            return if (orientation in 5..8) size.swapped() else size
+            return if (swapDimensions == true) size.swapped() else size
         }
 
         offset += 2
@@ -121,8 +143,9 @@ internal fun getJpegSize(bytes: ByteArray): IntPair {
         if (length !in 2..bytes.size - offset) break
 
         when (marker) {
-            0xFFE1u -> if (orientation == 0 && bytes.hasExifPrefix(offset + 2, length - 2)) {
-                orientation = bytes.tiffOrientation(offset + 8, offset + length)
+            // Browsers use only the first EXIF segment, even if it has no orientation tag.
+            0xFFE1u -> if (swapDimensions == null && bytes.hasExifPrefix(offset + 2, length - 2)) {
+                swapDimensions = bytes.tiffOrientation(offset + 8, offset + length) in 5..8
             }
             0xFFC4u, 0xFFC8u, 0xFFCCu -> Unit
             in 0xFFC0u..0xFFCFu -> { // Start of frame.
