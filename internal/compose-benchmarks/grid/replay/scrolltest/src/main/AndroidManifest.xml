@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <profileable android:shell="true"/>
+        <activity android:name="scroll.bench.MainActivity" android:exported="true"/>
+    </application>
+</manifest>

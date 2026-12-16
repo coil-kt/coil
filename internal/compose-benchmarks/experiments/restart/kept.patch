@@ -1,0 +1,132 @@
+diff --git a/coil-compose-core/src/commonMain/kotlin/coil3/compose/AsyncImagePainter.kt b/coil-compose-core/src/commonMain/kotlin/coil3/compose/AsyncImagePainter.kt
+index f886cd3aa..fc449e7ae 100644
+--- a/coil-compose-core/src/commonMain/kotlin/coil3/compose/AsyncImagePainter.kt
++++ b/coil-compose-core/src/commonMain/kotlin/coil3/compose/AsyncImagePainter.kt
+@@ -1,7 +1,6 @@
+ package coil3.compose
+
+ import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.NonRestartableComposable
+ import androidx.compose.runtime.RememberObserver
+ import androidx.compose.runtime.Stable
+ import androidx.compose.runtime.getValue
+@@ -70,7 +69,6 @@ import kotlinx.coroutines.flow.asStateFlow
+  *  destination.
+  */
+ @Composable
+-@NonRestartableComposable
+ fun rememberAsyncImagePainter(
+     model: Any?,
+     imageLoader: ImageLoader,
+@@ -108,7 +106,6 @@ fun rememberAsyncImagePainter(
+  *  destination.
+  */
+ @Composable
+-@NonRestartableComposable
+ fun rememberAsyncImagePainter(
+     model: Any?,
+     imageLoader: ImageLoader,
+diff --git a/coil-compose-core/src/commonMain/kotlin/coil3/compose/internal/utils.kt b/coil-compose-core/src/commonMain/kotlin/coil3/compose/internal/utils.kt
+index 051b1ff08..46a9e43c0 100644
+--- a/coil-compose-core/src/commonMain/kotlin/coil3/compose/internal/utils.kt
++++ b/coil-compose-core/src/commonMain/kotlin/coil3/compose/internal/utils.kt
+@@ -3,7 +3,6 @@
+ package coil3.compose.internal
+
+ import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.NonRestartableComposable
+ import androidx.compose.runtime.ReadOnlyComposable
+ import androidx.compose.runtime.Stable
+ import androidx.compose.runtime.remember
+@@ -41,7 +40,6 @@ import kotlinx.coroutines.CoroutineDispatcher
+
+ /** Create an [ImageRequest] from the [model]. */
+ @Composable
+-@NonRestartableComposable
+ internal fun requestOf(model: Any?): ImageRequest {
+     if (model is ImageRequest) {
+         return model
+@@ -57,7 +55,6 @@ internal fun requestOf(model: Any?): ImageRequest {
+
+ /** Create an [ImageRequest] with a not-null [SizeResolver] from the [model]. */
+ @Composable
+-@NonRestartableComposable
+ internal fun requestOfWithSizeResolver(
+     model: Any?,
+     contentScale: ContentScale,
+@@ -97,7 +94,9 @@ private fun rememberSizeResolver(contentScale: ContentScale): SizeResolver {
+     }
+ }
+
+-@Stable
++// Keep transformOf and onStateOf composable so Compose remembers the lambdas they return.
++// New lambdas would cause AsyncImage to redraw even when its inputs haven't changed.
++@Composable
+ internal fun transformOf(
+     placeholder: Painter?,
+     error: Painter?,
+@@ -122,7 +121,7 @@ internal fun transformOf(
+     }
+ }
+
+-@Stable
++@Composable
+ internal fun onStateOf(
+     onLoading: ((State.Loading) -> Unit)?,
+     onSuccess: ((State.Success) -> Unit)?,
+@@ -143,7 +142,6 @@ internal fun onStateOf(
+ }
+
+ @Composable
+-@NonRestartableComposable
+ @ReadOnlyComposable
+ internal inline fun AsyncImageState(
+     model: Any?,
+diff --git a/coil-compose/src/commonMain/kotlin/coil3/compose/SingletonAsyncImagePainter.kt b/coil-compose/src/commonMain/kotlin/coil3/compose/SingletonAsyncImagePainter.kt
+index 104f8a516..778b69f6c 100644
+--- a/coil-compose/src/commonMain/kotlin/coil3/compose/SingletonAsyncImagePainter.kt
++++ b/coil-compose/src/commonMain/kotlin/coil3/compose/SingletonAsyncImagePainter.kt
+@@ -2,7 +2,6 @@ package coil3.compose
+
+ import androidx.compose.foundation.Image
+ import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.NonRestartableComposable
+ import androidx.compose.ui.graphics.FilterQuality
+ import androidx.compose.ui.graphics.drawscope.DrawScope.Companion.DefaultFilterQuality
+ import androidx.compose.ui.graphics.painter.Painter
+@@ -32,7 +31,6 @@ import coil3.request.ImageRequest
+  *  destination.
+  */
+ @Composable
+-@NonRestartableComposable
+ fun rememberAsyncImagePainter(
+     model: Any?,
+     placeholder: Painter? = null,
+@@ -73,7 +71,6 @@ fun rememberAsyncImagePainter(
+  *  destination.
+  */
+ @Composable
+-@NonRestartableComposable
+ fun rememberAsyncImagePainter(
+     model: Any?,
+     transform: (State) -> State = DefaultTransform,
+diff --git a/coil-compose/src/commonMain/kotlin/coil3/compose/singletonImageLoaders.kt b/coil-compose/src/commonMain/kotlin/coil3/compose/singletonImageLoaders.kt
+index 3fe290c32..d3d24897d 100644
+--- a/coil-compose/src/commonMain/kotlin/coil3/compose/singletonImageLoaders.kt
++++ b/coil-compose/src/commonMain/kotlin/coil3/compose/singletonImageLoaders.kt
+@@ -1,6 +1,7 @@
+ package coil3.compose
+
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.NonRestartableComposable
+ import androidx.compose.runtime.ReadOnlyComposable
+ import coil3.ImageLoader
+ import coil3.PlatformContext
+@@ -10,6 +11,7 @@ import coil3.SingletonImageLoader
+  * Alias for [SingletonImageLoader.setSafe] that's optimized for calling from Compose.
+  */
+ @Composable
++@NonRestartableComposable
+ @ReadOnlyComposable
+ fun setSingletonImageLoaderFactory(factory: (context: PlatformContext) -> ImageLoader) {
+     // This can't be invoked inside a LaunchedEffect as it needs to run immediately before

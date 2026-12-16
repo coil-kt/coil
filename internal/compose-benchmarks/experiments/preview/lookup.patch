@@ -1,0 +1,16 @@
+--- a/coil-compose-core/src/commonMain/kotlin/coil3/compose/internal/utils.kt
++++ b/coil-compose-core/src/commonMain/kotlin/coil3/compose/internal/utils.kt
+@@ -221,11 +221,8 @@
+ @ReadOnlyComposable
+ @Composable
+ internal fun previewHandler(): AsyncImagePreviewHandler? {
+-    return if (LocalInspectionMode.current) {
+-        LocalAsyncImagePreviewHandler.current
+-    } else {
+-        null
+-    }
++    if (!LocalInspectionMode.current) return null
++    return LocalAsyncImagePreviewHandler.current
+ }
+
+ internal val UseMinConstraintsMeasurePolicy = MeasurePolicy { _, constraints ->

@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries>
+        <package android:name="coil3.scrollbench.main"/>
+        <package android:name="coil3.scrollbench.combined"/>
+    </queries>
+</manifest>

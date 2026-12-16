@@ -1,0 +1,25 @@
+:root{--ink:#182e42;--soft:#567086;--bg:#f5f8fa;--main:#75849b;--combined:#008370;--rule:#dfe7ec}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--bg);font:16px/1.55 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+main{max-width:1070px;margin:auto;padding:36px 24px 60px}
+h1,h2,p{margin:0}h1{font-size:clamp(29px,4vw,43px);letter-spacing:-.035em;line-height:1.1;margin:12px 0 14px}h2{font-size:21px;letter-spacing:-.02em;margin-bottom:7px}
+h3{font-size:17px;margin:4px 0}
+small{font-weight:650;color:#116957;letter-spacing:.09em}
+header p,section p,footer{font-size:14px;color:var(--soft);max-width:92ch}header p{font-size:16px}
+section,.callout{margin-top:22px;border:1px solid var(--rule);border-radius:16px;padding:22px 24px;background:white}
+.callout{background:#e3f4ef;border-color:#cee9df}
+.num,td,th,.bar,.caption{font-variant-numeric:tabular-nums}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin:22px 0 0}
+.card{padding:16px;border:1px solid var(--rule);border-radius:10px}
+.caption{color:var(--soft);font-size:13px}
+.row{display:grid;grid-template-columns:80px 1fr 76px;gap:10px;align-items:center;margin-top:8px;font-size:14px}
+.track{background:#eff3f6;border-radius:4px;overflow:hidden}.bar{height:12px;background:var(--main);border-radius:4px}.combined{background:var(--combined)}
+.row b{text-align:right}
+.cardsub{margin-top:12px;padding-top:10px;border-top:1px solid var(--rule);font-size:14px}
+.overflow{overflow-x:auto}table{border-collapse:collapse;white-space:nowrap;width:100%;font-size:14px;margin-top:12px}
+td,th{text-align:right;padding:9px 8px;border-bottom:1px solid var(--rule)}td:first-child,th:first-child{text-align:left;padding-left:0}
+th{font-size:12px;color:var(--soft)}.new{color:#006a5a}tr:last-of-type td{border-bottom:0}
+details{margin-top:16px}summary{cursor:pointer;font-weight:550;color:#1d5268}
+footer{margin-top:20px}code{font-size:.92em}button{font:inherit;border:1px solid #d2dde5;background:white;color:#415970;border-radius:8px;padding:6px 12px;cursor:pointer}
+button[aria-pressed=true]{background:#19485a;color:white;border-color:#19485a}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin-top:16px;font-size:14px}button:hover{border-color:#19485a}
+@media(max-width:740px){main{padding:20px 12px}.grid{grid-template-columns:1fr;gap:12px}section,.callout{padding:15px}.card{padding:12px}.row{grid-template-columns:72px 1fr 72px}}

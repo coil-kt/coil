@@ -1,0 +1,26 @@
+diff --git a/coil-compose-core/src/commonMain/kotlin/coil3/compose/internal/utils.kt b/coil-compose-core/src/commonMain/kotlin/coil3/compose/internal/utils.kt
+index 051b1ff08..aaa87e228 100644
+--- a/coil-compose-core/src/commonMain/kotlin/coil3/compose/internal/utils.kt
++++ b/coil-compose-core/src/commonMain/kotlin/coil3/compose/internal/utils.kt
+@@ -97,7 +97,10 @@ private fun rememberSizeResolver(contentScale: ContentScale): SizeResolver {
+     }
+ }
+
+-@Stable
++// Keep transformOf and onStateOf composable so Compose remembers the lambdas they return.
++// New lambdas would cause AsyncImage to redraw even when its inputs haven't changed.
++@Composable
++@NonRestartableComposable
+ internal fun transformOf(
+     placeholder: Painter?,
+     error: Painter?,
+@@ -122,7 +125,8 @@ internal fun transformOf(
+     }
+ }
+
+-@Stable
++@Composable
++@NonRestartableComposable
+ internal fun onStateOf(
+     onLoading: ((State.Loading) -> Unit)?,
+     onSuccess: ((State.Success) -> Unit)?,
