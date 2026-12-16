@@ -1,7 +1,6 @@
 package coil3
 
 import coil3.decode.DataSource
-import coil3.fetch.FetchResult
 import coil3.fetch.Fetcher
 import coil3.fetch.ImageFetchResult
 import coil3.key.Keyer
@@ -39,48 +38,99 @@ class LazyKeyerTest : RobolectricTest() {
     private data class UnknownData(val id: String)
     private data class NullableData(val id: String)
 
+    private class GatedFirstDispatchDispatcher : CoroutineDispatcher() {
+        private var gated = false
+        var pendingBlock: Runnable? = null
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            if (!gated) {
+                gated = true
+                pendingBlock = block
+            } else {
+                block.run()
+            }
+        }
+    }
+
+    private inline fun <reified T : Any> fakeFetcherFactory(
+        dataSource: DataSource = DataSource.MEMORY,
+        crossinline onFetch: (T) -> Unit = {},
+    ) = Fetcher.Factory<T> { data, _, _ ->
+        Fetcher {
+            onFetch(data)
+            ImageFetchResult(
+                image = FakeImage(),
+                isSampled = false,
+                dataSource = dataSource,
+            )
+        }
+    }
+
+    private fun newLoader(
+        fetcherCoroutineContext: CoroutineContext? = null,
+        logger: Logger? = null,
+        eventListener: EventListener? = null,
+        configureComponents: ComponentRegistry.Builder.() -> Unit = {},
+    ): RealImageLoader = ImageLoader.Builder(context)
+        .diskCache(null)
+        .serviceLoaderEnabled(false)
+        .apply {
+            if (fetcherCoroutineContext != null) fetcherCoroutineContext(fetcherCoroutineContext)
+            if (logger != null) logger(logger)
+            if (eventListener != null) eventListener(eventListener)
+        }
+        .components(configureComponents)
+        .build() as RealImageLoader
+
+    private fun request(
+        data: Any,
+        builder: ImageRequest.Builder.() -> Unit = {},
+    ) = ImageRequest.Builder(context).data(data).apply(builder).build()
+
+    private fun newKeyerRegistry(
+        eagerKeyer: Keyer<String>,
+        lazyKeyer: Keyer<CustomData>,
+        onLazyInit: () -> Unit,
+    ) = ComponentRegistry.Builder()
+        .add(eagerKeyer)
+        .addKeyers {
+            onLazyInit()
+            listOf(lazyKeyer to CustomData::class)
+        }
+        .build()
+
+    private fun assertCombinedKeyers(
+        registry: ComponentRegistry,
+        eagerKeyer: Keyer<*>,
+        lazyKeyer: Keyer<*>,
+    ) {
+        val first = registry.keyers
+        val second = registry.keyers
+        assertSame(first, second)
+        assertEquals(2, first.size)
+        assertSame(eagerKeyer, first[0].first)
+        assertSame(lazyKeyer, first[1].first)
+    }
+
     @Test
     fun uriKeyerHitAndMissDoNotInitializeLazyKeyers() = runTest {
         var lazyInitCount = 0
         var fetchCount = 0
-        val imageLoader = ImageLoader.Builder(context)
-            .diskCache(null)
-            .serviceLoaderEnabled(false)
-            .components {
-                addKeyers {
-                    lazyInitCount++
-                    listOf(Keyer { data: CustomData, _ -> "custom:${data.id}" } to CustomData::class)
-                }
-                add(
-                    Fetcher.Factory<Uri> { _, _, _ ->
-                        Fetcher {
-                            fetchCount++
-                            ImageFetchResult(
-                                image = FakeImage(),
-                                isSampled = false,
-                                dataSource = DataSource.NETWORK,
-                            )
-                        }
-                    },
-                )
+        val imageLoader = newLoader {
+            addKeyers {
+                lazyInitCount++
+                listOf(Keyer { data: CustomData, _ -> "custom:${data.id}" } to CustomData::class)
             }
-            .build()
+            add(fakeFetcherFactory<Uri>(DataSource.NETWORK) { fetchCount++ })
+        }
 
-        val first = imageLoader.execute(
-            ImageRequest.Builder(context)
-                .data("https://example.com/image.png")
-                .build(),
-        )
+        val first = imageLoader.execute(request("https://example.com/image.png"))
         assertIs<SuccessResult>(first)
         assertEquals(DataSource.NETWORK, first.dataSource)
         assertEquals(1, fetchCount)
         assertEquals(0, lazyInitCount)
 
-        val second = imageLoader.execute(
-            ImageRequest.Builder(context)
-                .data("https://example.com/image.png")
-                .build(),
-        )
+        val second = imageLoader.execute(request("https://example.com/image.png"))
         assertIs<SuccessResult>(second)
         assertEquals(DataSource.MEMORY_CACHE, second.dataSource)
         assertEquals(1, fetchCount)
@@ -109,49 +159,28 @@ class LazyKeyerTest : RobolectricTest() {
             }
         }
 
-        val imageLoader = ImageLoader.Builder(context)
-            .diskCache(null)
-            .serviceLoaderEnabled(false)
-            .fetcherCoroutineContext(trackingDispatcher)
-            .eventListener(
-                object : EventListener() {
-                    override fun keyEnd(request: ImageRequest, output: String?) {
-                        keyEndInsideFetcherDispatcher = insideFetcherDispatcher
-                    }
-                },
-            )
-            .components {
-                addKeyers {
-                    lazyInitCount++
-                    initializedInsideFetcherDispatcher = insideFetcherDispatcher
-                    listOf(
-                        Keyer { data: CustomData, _ ->
-                            keyerInsideFetcherDispatcher = insideFetcherDispatcher
-                            "custom:${data.id}"
-                        } to CustomData::class,
-                    )
+        val imageLoader = newLoader(
+            fetcherCoroutineContext = trackingDispatcher,
+            eventListener = object : EventListener() {
+                override fun keyEnd(request: ImageRequest, output: String?) {
+                    keyEndInsideFetcherDispatcher = insideFetcherDispatcher
                 }
-                add(
-                    Fetcher.Factory<CustomData> { _, _, _ ->
-                        Fetcher {
-                            fetchCount++
-                            ImageFetchResult(
-                                image = FakeImage(),
-                                isSampled = false,
-                                dataSource = DataSource.MEMORY,
-                            )
-                        }
-                    },
+            },
+        ) {
+            addKeyers {
+                lazyInitCount++
+                initializedInsideFetcherDispatcher = insideFetcherDispatcher
+                listOf(
+                    Keyer { data: CustomData, _ ->
+                        keyerInsideFetcherDispatcher = insideFetcherDispatcher
+                        "custom:${data.id}"
+                    } to CustomData::class,
                 )
             }
-            .build()
+            add(fakeFetcherFactory<CustomData> { fetchCount++ })
+        }
 
-        val first = imageLoader.execute(
-            ImageRequest.Builder(context)
-                .data(CustomData("1"))
-                .build(),
-        )
-        assertIs<SuccessResult>(first)
+        val first = imageLoader.execute(request(CustomData("1"))) as SuccessResult
         assertEquals(DataSource.MEMORY, first.dataSource)
         assertEquals(MemoryCache.Key("custom:1"), first.memoryCacheKey)
         assertEquals(1, lazyInitCount)
@@ -162,12 +191,7 @@ class LazyKeyerTest : RobolectricTest() {
         assertTrue(fetcherDispatchCount > 0)
 
         fetcherDispatchCount = 0
-        val second = imageLoader.execute(
-            ImageRequest.Builder(context)
-                .data(CustomData("1"))
-                .build(),
-        )
-        assertIs<SuccessResult>(second)
+        val second = imageLoader.execute(request(CustomData("1"))) as SuccessResult
         assertEquals(DataSource.MEMORY_CACHE, second.dataSource)
         assertEquals(MemoryCache.Key("custom:1"), second.memoryCacheKey)
         assertEquals(1, lazyInitCount)
@@ -177,179 +201,68 @@ class LazyKeyerTest : RobolectricTest() {
 
     @Test
     fun deterministicToctouInterleavingStillResolvesLazyKey() = runTest {
-        var lazyInitCount = 0
-        var fetchCountA = 0
-        var pendingBlockA: Runnable? = null
-
-        val gatedDispatcherA = object : CoroutineDispatcher() {
-            override fun dispatch(context: CoroutineContext, block: Runnable) {
-                check(pendingBlockA == null)
-                pendingBlockA = block
-            }
-        }
-
-        val imageLoader = ImageLoader.Builder(context)
-            .diskCache(null)
-            .serviceLoaderEnabled(false)
-            .fetcherCoroutineContext(Dispatchers.Unconfined)
-            .components {
+        suspend fun runInterleaved(
+            pausedId: String,
+            completingId: String,
+            expectedDataSource: DataSource,
+            expectedFetchesForPausedId: Int,
+        ) {
+            var lazyInitCount = 0
+            var pausedIdFetches = 0
+            val gatedDispatcher = GatedFirstDispatchDispatcher()
+            val loader = newLoader(fetcherCoroutineContext = Dispatchers.Unconfined) {
                 addKeyers {
                     lazyInitCount++
-                    listOf(Keyer { data: CustomData, _ -> "custom:${data.id}" } to CustomData::class)
+                    listOf(Keyer { d: CustomData, _ -> "custom:${d.id}" } to CustomData::class)
                 }
-                add(
-                    Fetcher.Factory<CustomData> { data, _, _ ->
-                        Fetcher {
-                            if (data.id == "shared") {
-                                fetchCountA++
-                            }
-                            ImageFetchResult(
-                                image = FakeImage(),
-                                isSampled = false,
-                                dataSource = DataSource.MEMORY,
-                            )
-                        }
-                    },
-                )
+                add(fakeFetcherFactory<CustomData> { if (it.id == pausedId) pausedIdFetches++ })
             }
-            .build()
 
-        // Request A executes Phase 1 (eager keyers) while lazyKeyers is uninitialized,
-        // then suspends at withContext(gatedDispatcherA) for resolveLazyKeyers().
-        var resultA: SuccessResult? = null
-        val jobA = launch(Dispatchers.Unconfined) {
-            resultA = imageLoader.execute(
-                ImageRequest.Builder(context)
-                    .data(CustomData("shared"))
-                    .fetcherCoroutineContext(gatedDispatcherA)
-                    .build(),
-            ) as SuccessResult
+            // Paused request runs eager keyers while lazyKeyers is uninitialized,
+            // then suspends entering withContext(fetcherCoroutineContext) in newCacheKey.
+            var pausedResult: SuccessResult? = null
+            val pausedJob = launch(Dispatchers.Unconfined) {
+                pausedResult = loader.execute(
+                    request(CustomData(pausedId)) { fetcherCoroutineContext(gatedDispatcher) },
+                ) as SuccessResult
+            }
+            assertEquals(0, lazyInitCount)
+            val resumePaused = assertNotNull(gatedDispatcher.pendingBlock)
+
+            // Completing request initializes lazyKeyers before the paused request resumes.
+            loader.execute(request(CustomData(completingId)))
+            assertEquals(1, lazyInitCount)
+
+            // Resuming must still query lazyKeyers and resolve the key despite prior init.
+            resumePaused.run()
+            pausedJob.join()
+
+            val expectedKey = MemoryCache.Key("custom:$pausedId")
+            assertEquals(1, lazyInitCount)
+            assertEquals(expectedFetchesForPausedId, pausedIdFetches)
+            assertEquals(expectedDataSource, pausedResult?.dataSource)
+            assertEquals(expectedKey, pausedResult?.memoryCacheKey)
+            assertEquals(FakeImage(), loader.memoryCache?.get(expectedKey)?.image)
         }
 
-        assertEquals(0, lazyInitCount)
-        val blockA = assertNotNull(pendingBlockA)
-
-        // Request B initializes lazyKeyers and populates cache for "shared" before A resumes.
-        fetchCountA = 0
-        val resultB = imageLoader.execute(
-            ImageRequest.Builder(context)
-                .data(CustomData("shared"))
-                .build(),
-        ) as SuccessResult
-        assertEquals(1, lazyInitCount)
-        assertEquals(1, fetchCountA)
-        assertEquals(MemoryCache.Key("custom:shared"), resultB.memoryCacheKey)
-
-        // Resume Request A: even though lazyKeyers is now initialized globally,
-        // Request A must still run resolveLazyCacheKey and hit Request B's cached value.
-        blockA.run()
-        jobA.join()
-
-        assertEquals(1, lazyInitCount)
-        assertEquals(1, fetchCountA)
-        assertEquals(DataSource.MEMORY_CACHE, resultA?.dataSource)
-        assertEquals(MemoryCache.Key("custom:shared"), resultA?.memoryCacheKey)
-
-        // Verify TOCTOU miss path: Request C pauses uninitialized, D initializes, C misses and writes key.
-        var lazyInitCount2 = 0
-        var fetchCountC = 0
-        var pendingBlockC: Runnable? = null
-        var gatedFirstDispatch = false
-        val gatedDispatcherC = object : CoroutineDispatcher() {
-            override fun dispatch(context: CoroutineContext, block: Runnable) {
-                if (!gatedFirstDispatch) {
-                    gatedFirstDispatch = true
-                    pendingBlockC = block
-                } else {
-                    block.run()
-                }
-            }
-        }
-        val loader2 = ImageLoader.Builder(context)
-            .diskCache(null)
-            .serviceLoaderEnabled(false)
-            .fetcherCoroutineContext(Dispatchers.Unconfined)
-            .components {
-                addKeyers {
-                    lazyInitCount2++
-                    listOf(Keyer { data: CustomData, _ -> "custom:${data.id}" } to CustomData::class)
-                }
-                add(
-                    Fetcher.Factory<CustomData> { data, _, _ ->
-                        Fetcher {
-                            if (data.id == "c") fetchCountC++
-                            ImageFetchResult(
-                                image = FakeImage(),
-                                isSampled = false,
-                                dataSource = DataSource.MEMORY,
-                            )
-                        }
-                    },
-                )
-            }
-            .build()
-
-        var resultC: SuccessResult? = null
-        val jobC = launch(Dispatchers.Unconfined) {
-            resultC = loader2.execute(
-                ImageRequest.Builder(context)
-                    .data(CustomData("c"))
-                    .fetcherCoroutineContext(gatedDispatcherC)
-                    .build(),
-            ) as SuccessResult
-        }
-        assertEquals(0, lazyInitCount2)
-        val blockC = assertNotNull(pendingBlockC)
-
-        loader2.execute(
-            ImageRequest.Builder(context)
-                .data(CustomData("d"))
-                .build(),
-        )
-        assertEquals(1, lazyInitCount2)
-
-        blockC.run()
-        jobC.join()
-
-        assertEquals(1, lazyInitCount2)
-        assertEquals(1, fetchCountC)
-        assertEquals(MemoryCache.Key("custom:c"), resultC?.memoryCacheKey)
-        assertEquals(FakeImage(), loader2.memoryCache?.get(MemoryCache.Key("custom:c"))?.image)
+        runInterleaved("shared", "shared", DataSource.MEMORY_CACHE, expectedFetchesForPausedId = 1)
+        runInterleaved("c", "d", DataSource.MEMORY, expectedFetchesForPausedId = 1)
     }
 
     @Test
     fun concurrentFirstRequestsInitializeLazyKeyersOnce() = runTest {
         var lazyInitCount = 0
-        val imageLoader = ImageLoader.Builder(context)
-            .diskCache(null)
-            .serviceLoaderEnabled(false)
-            .fetcherCoroutineContext(Dispatchers.Default)
-            .components {
-                addKeyers {
-                    lazyInitCount++
-                    listOf(Keyer { data: CustomData, _ -> "custom:${data.id}" } to CustomData::class)
-                }
-                add(
-                    Fetcher.Factory<CustomData> { _, _, _ ->
-                        Fetcher {
-                            ImageFetchResult(
-                                image = FakeImage(),
-                                isSampled = false,
-                                dataSource = DataSource.MEMORY,
-                            )
-                        }
-                    },
-                )
+        val imageLoader = newLoader(fetcherCoroutineContext = Dispatchers.Default) {
+            addKeyers {
+                lazyInitCount++
+                listOf(Keyer { data: CustomData, _ -> "custom:${data.id}" } to CustomData::class)
             }
-            .build()
+            add(fakeFetcherFactory<CustomData>())
+        }
 
         val results = (0 until 16).map { index ->
             async(Dispatchers.Default) {
-                imageLoader.execute(
-                    ImageRequest.Builder(context)
-                        .data(CustomData("item-$index"))
-                        .build(),
-                ) as SuccessResult
+                imageLoader.execute(request(CustomData("item-$index"))) as SuccessResult
             }
         }.awaitAll()
 
@@ -410,30 +323,16 @@ class LazyKeyerTest : RobolectricTest() {
         var lazyInitCount = 0
         val eagerKeyer = Keyer { data: String, _ -> "eager:$data" }
         val lazyKeyer = Keyer { data: CustomData, _ -> "lazy:${data.id}" }
-
-        val registry = ComponentRegistry.Builder()
-            .add(eagerKeyer)
-            .addKeyers {
-                lazyInitCount++
-                listOf(lazyKeyer to CustomData::class)
-            }
-            .build()
+        val registry = newKeyerRegistry(eagerKeyer, lazyKeyer) { lazyInitCount++ }
 
         // Matching an eager keyer via public key() must not initialize lazyKeyers.
         assertEquals("eager:hello", registry.key("hello", options))
         assertEquals(0, lazyInitCount)
 
-        // Unmatched data triggers lazyKeyers.
+        // Unmatched data triggers lazyKeyers; keyers property caches the merged list.
         assertEquals("lazy:world", registry.key(CustomData("world"), options))
         assertEquals(1, lazyInitCount)
-
-        // Accessing public keyers returns combined list and caches it.
-        val keyersFirst = registry.keyers
-        val keyersSecond = registry.keyers
-        assertSame(keyersFirst, keyersSecond)
-        assertEquals(2, keyersFirst.size)
-        assertSame(eagerKeyer, keyersFirst[0].first)
-        assertSame(lazyKeyer, keyersFirst[1].first)
+        assertCombinedKeyers(registry, eagerKeyer, lazyKeyer)
     }
 
     @Test
@@ -441,56 +340,26 @@ class LazyKeyerTest : RobolectricTest() {
         var lazyInitCount = 0
         val eagerKeyer = Keyer { data: String, _ -> "eager:$data" }
         val lazyKeyer = Keyer { data: CustomData, _ -> "lazy:${data.id}" }
-
-        val registry = ComponentRegistry.Builder()
-            .add(eagerKeyer)
-            .addKeyers {
-                lazyInitCount++
-                listOf(lazyKeyer to CustomData::class)
-            }
-            .build()
+        val registry = newKeyerRegistry(eagerKeyer, lazyKeyer) { lazyInitCount++ }
 
         assertEquals(0, lazyInitCount)
-        val first = registry.keyers
-        val second = registry.keyers
+        assertCombinedKeyers(registry, eagerKeyer, lazyKeyer)
         assertEquals(1, lazyInitCount)
-        assertSame(first, second)
-        assertEquals(2, first.size)
-        assertSame(eagerKeyer, first[0].first)
-        assertSame(lazyKeyer, first[1].first)
     }
 
     @Test
     fun emptyLazyKeyersListDoesNotReinitialize() = runTest {
         var lazyInitCount = 0
-        val imageLoader = ImageLoader.Builder(context)
-            .diskCache(null)
-            .serviceLoaderEnabled(false)
-            .components {
-                addKeyers {
-                    lazyInitCount++
-                    emptyList()
-                }
-                add(
-                    Fetcher.Factory<UnknownData> { _, _, _ ->
-                        Fetcher {
-                            ImageFetchResult(
-                                image = FakeImage(),
-                                isSampled = false,
-                                dataSource = DataSource.MEMORY,
-                            )
-                        }
-                    },
-                )
+        val imageLoader = newLoader {
+            addKeyers {
+                lazyInitCount++
+                emptyList()
             }
-            .build()
+            add(fakeFetcherFactory<UnknownData>())
+        }
 
         repeat(3) { index ->
-            val result = imageLoader.execute(
-                ImageRequest.Builder(context)
-                    .data(UnknownData("$index"))
-                    .build(),
-            ) as SuccessResult
+            val result = imageLoader.execute(request(UnknownData("$index"))) as SuccessResult
             assertNull(result.memoryCacheKey)
         }
         assertEquals(1, lazyInitCount)
@@ -506,13 +375,10 @@ class LazyKeyerTest : RobolectricTest() {
         val logger = object : Logger {
             override var minLevel = Logger.Level.Warn
             override fun log(tag: String, level: Logger.Level, message: String?, throwable: Throwable?) {
-                if (level == Logger.Level.Warn && message != null) {
-                    warnings += message
-                }
+                if (level == Logger.Level.Warn && message != null) warnings += message
             }
         }
-
-        val eventListener = object : EventListener() {
+        val listener = object : EventListener() {
             override fun keyStart(request: ImageRequest, input: Any) {
                 events += "keyStart"
             }
@@ -522,51 +388,35 @@ class LazyKeyerTest : RobolectricTest() {
             }
         }
 
-        val imageLoader = ImageLoader.Builder(context)
-            .diskCache(null)
-            .serviceLoaderEnabled(false)
-            .logger(logger)
-            .eventListener(eventListener)
-            .components {
-                add(
-                    Keyer { data: NullableData, _ ->
-                        eagerCalls++
-                        events += "eagerNullable"
-                        null
-                    },
-                )
-                add(
-                    Keyer { _: CustomData, _ ->
-                        eagerCalls++
-                        events += "eagerCustom"
-                        null
-                    },
-                )
-                addKeyers {
-                    listOf(
-                        Keyer { data: CustomData, _ ->
-                            lazyCalls++
-                            events += "lazyCustom"
-                            "custom:${data.id}"
-                        } to CustomData::class,
-                    )
-                }
-                add(
-                    Fetcher.Factory<Any> { _, _, _ ->
-                        Fetcher {
-                            ImageFetchResult(
-                                image = FakeImage(),
-                                isSampled = false,
-                                dataSource = DataSource.MEMORY,
-                            )
-                        }
-                    },
+        val imageLoader = newLoader(logger = logger, eventListener = listener) {
+            add(
+                Keyer { _: NullableData, _ ->
+                    eagerCalls++
+                    events += "eagerNullable"
+                    null
+                },
+            )
+            add(
+                Keyer { _: CustomData, _ ->
+                    eagerCalls++
+                    events += "eagerCustom"
+                    null
+                },
+            )
+            addKeyers {
+                listOf(
+                    Keyer { data: CustomData, _ ->
+                        lazyCalls++
+                        events += "lazyCustom"
+                        "custom:${data.id}"
+                    } to CustomData::class,
                 )
             }
-            .build()
+            add(fakeFetcherFactory<Any>())
+        }
 
         // 1. Eager returns null, lazy returns key: keyStart -> eager -> lazy -> keyEnd, no warning.
-        imageLoader.execute(ImageRequest.Builder(context).data(CustomData("1")).build())
+        imageLoader.execute(request(CustomData("1")))
         assertEquals(listOf("keyStart", "eagerCustom", "lazyCustom", "keyEnd:custom:1"), events)
         assertEquals(1, eagerCalls)
         assertEquals(1, lazyCalls)
@@ -574,21 +424,20 @@ class LazyKeyerTest : RobolectricTest() {
 
         // 2. Subsequent cache hit runs synchronously with same event order.
         events.clear()
-        val hit = imageLoader.execute(ImageRequest.Builder(context).data(CustomData("1")).build())
-        assertIs<SuccessResult>(hit)
+        val hit = imageLoader.execute(request(CustomData("1"))) as SuccessResult
         assertEquals(DataSource.MEMORY_CACHE, hit.dataSource)
         assertEquals(listOf("keyStart", "eagerCustom", "lazyCustom", "keyEnd:custom:1"), events)
         assertTrue(warnings.isEmpty())
 
         // 3. Eager keyer exists for NullableData and returns null: must NOT log missing-keyer Warn.
         events.clear()
-        imageLoader.execute(ImageRequest.Builder(context).data(NullableData("n")).build())
+        imageLoader.execute(request(NullableData("n")))
         assertEquals(listOf("keyStart", "eagerNullable", "keyEnd:null"), events)
         assertTrue(warnings.isEmpty())
 
         // 4. Neither eager nor lazy has keyer for UnknownData: logs Warn once.
         events.clear()
-        imageLoader.execute(ImageRequest.Builder(context).data(UnknownData("u")).build())
+        imageLoader.execute(request(UnknownData("u")))
         assertEquals(listOf("keyStart", "keyEnd:null"), events)
         assertEquals(1, warnings.size)
         assertTrue(warnings[0].contains("UnknownData"))
@@ -600,113 +449,73 @@ class LazyKeyerTest : RobolectricTest() {
         var fetchCount = 0
         val events = mutableListOf<String>()
 
-        fun newLoader(serviceLoaderEnabled: Boolean = false): RealImageLoader {
-            return ImageLoader.Builder(context)
-                .diskCache(null)
-                .serviceLoaderEnabled(serviceLoaderEnabled)
-                .eventListener(
-                    object : EventListener() {
-                        override fun keyStart(request: ImageRequest, input: Any) {
-                            events += "keyStart"
-                        }
-
-                        override fun keyEnd(request: ImageRequest, output: String?) {
-                            events += "keyEnd:$output"
-                        }
-                    },
-                )
-                .components {
-                    add(Mapper { source: SourceWrapper, _ -> CustomData(source.id) })
-                    addKeyers {
-                        lazyInitCount++
-                        listOf(Keyer { data: CustomData, _ -> "custom:${data.id}" } to CustomData::class)
-                    }
-                    add(
-                        Fetcher.Factory<CustomData> { _, _, _ ->
-                            Fetcher {
-                                fetchCount++
-                                ImageFetchResult(
-                                    image = FakeImage(),
-                                    isSampled = false,
-                                    dataSource = DataSource.MEMORY,
-                                )
-                            }
-                        },
-                    )
+        val loader = newLoader(
+            eventListener = object : EventListener() {
+                override fun keyStart(request: ImageRequest, input: Any) {
+                    events += "keyStart"
                 }
-                .build() as RealImageLoader
+
+                override fun keyEnd(request: ImageRequest, output: String?) {
+                    events += "keyEnd:$output"
+                }
+            },
+        ) {
+            add(Mapper { source: SourceWrapper, _ -> CustomData(source.id) })
+            addKeyers {
+                lazyInitCount++
+                listOf(Keyer { data: CustomData, _ -> "custom:${data.id}" } to CustomData::class)
+            }
+            add(fakeFetcherFactory<CustomData> { fetchCount++ })
         }
 
         // serviceLoaderEnabled(false) without user addKeyers has no lazy keyers.
-        val disabledLoader = ImageLoader.Builder(context)
-            .serviceLoaderEnabled(false)
-            .build() as RealImageLoader
-        assertFalse(disabledLoader.components.hasLazyKeyers)
+        assertFalse(newLoader().components.hasLazyKeyers)
 
         // Explicit memoryCacheKey skips lazy keyers and keyStart/keyEnd.
-        val loader1 = newLoader()
-        val explicitResult = loader1.execute(
-            ImageRequest.Builder(context)
-                .data(CustomData("explicit"))
-                .memoryCacheKey("my-explicit-key")
-                .build(),
+        val explicitResult = loader.execute(
+            request(CustomData("explicit")) { memoryCacheKey("my-explicit-key") },
         ) as SuccessResult
         assertEquals(MemoryCache.Key("my-explicit-key"), explicitResult.memoryCacheKey)
         assertEquals(0, lazyInitCount)
         assertTrue(events.isEmpty())
 
         // CachePolicy.DISABLED skips lazy keyers.
-        val disabledCacheResult = loader1.execute(
-            ImageRequest.Builder(context)
-                .data(CustomData("disabled"))
-                .memoryCachePolicy(CachePolicy.DISABLED)
-                .build(),
+        val disabledResult = loader.execute(
+            request(CustomData("disabled")) { memoryCachePolicy(CachePolicy.DISABLED) },
         ) as SuccessResult
-        assertNull(disabledCacheResult.memoryCacheKey)
+        assertNull(disabledResult.memoryCacheKey)
         assertEquals(0, lazyInitCount)
 
         // CachePolicy.READ_ONLY resolves lazy key to read pre-populated cache, does not write on miss.
         val prePopulated = FakeImage(width = 42, height = 42)
-        loader1.memoryCache!![MemoryCache.Key("custom:ro-hit")] = MemoryCache.Value(prePopulated)
-        val roHit = loader1.execute(
-            ImageRequest.Builder(context)
-                .data(CustomData("ro-hit"))
-                .memoryCachePolicy(CachePolicy.READ_ONLY)
-                .build(),
+        loader.memoryCache!![MemoryCache.Key("custom:ro-hit")] = MemoryCache.Value(prePopulated)
+        val roHit = loader.execute(
+            request(CustomData("ro-hit")) { memoryCachePolicy(CachePolicy.READ_ONLY) },
         ) as SuccessResult
         assertEquals(1, lazyInitCount)
         assertEquals(DataSource.MEMORY_CACHE, roHit.dataSource)
         assertEquals(prePopulated, roHit.image)
 
-        val roMiss = loader1.execute(
-            ImageRequest.Builder(context)
-                .data(CustomData("ro-miss"))
-                .memoryCachePolicy(CachePolicy.READ_ONLY)
-                .build(),
+        val roMiss = loader.execute(
+            request(CustomData("ro-miss")) { memoryCachePolicy(CachePolicy.READ_ONLY) },
         ) as SuccessResult
         assertNull(roMiss.memoryCacheKey)
-        assertNull(loader1.memoryCache!![MemoryCache.Key("custom:ro-miss")])
+        assertNull(loader.memoryCache!![MemoryCache.Key("custom:ro-miss")])
 
         // CachePolicy.WRITE_ONLY ignores pre-populated cache and overwrites with fresh result.
-        loader1.memoryCache!![MemoryCache.Key("custom:wo")] = MemoryCache.Value(prePopulated)
+        loader.memoryCache!![MemoryCache.Key("custom:wo")] = MemoryCache.Value(prePopulated)
         val beforeWoFetch = fetchCount
-        val woResult = loader1.execute(
-            ImageRequest.Builder(context)
-                .data(CustomData("wo"))
-                .memoryCachePolicy(CachePolicy.WRITE_ONLY)
-                .build(),
+        val woResult = loader.execute(
+            request(CustomData("wo")) { memoryCachePolicy(CachePolicy.WRITE_ONLY) },
         ) as SuccessResult
         assertEquals(beforeWoFetch + 1, fetchCount)
         assertEquals(DataSource.MEMORY, woResult.dataSource)
         assertEquals(MemoryCache.Key("custom:wo"), woResult.memoryCacheKey)
-        assertEquals(FakeImage(), loader1.memoryCache!![MemoryCache.Key("custom:wo")]?.image)
+        assertEquals(FakeImage(), loader.memoryCache!![MemoryCache.Key("custom:wo")]?.image)
 
         // Mapper converts SourceWrapper -> CustomData before lazy keyer runs.
-        val mappedResult = loader1.execute(
-            ImageRequest.Builder(context)
-                .data(SourceWrapper("mapped"))
-                .memoryCacheKeyExtra("theme", "dark")
-                .build(),
+        val mappedResult = loader.execute(
+            request(SourceWrapper("mapped")) { memoryCacheKeyExtra("theme", "dark") },
         ) as SuccessResult
         assertEquals(
             MemoryCache.Key("custom:mapped", mapOf("theme" to "dark")),

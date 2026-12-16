@@ -257,7 +257,8 @@ internal fun ComponentRegistry.Builder.addServiceLoaderComponents(
     options: RealImageLoader.Options,
 ): ComponentRegistry.Builder {
     if (options.serviceLoaderEnabled) {
-        // Delay reading the keyers, fetchers, and decoders until the cache miss/fetching/decoding stage.
+        // Delay reading service-loaded keyers, fetchers, and decoders until they are needed
+        // off the main thread.
         addKeyers {
             ServiceLoaderComponentRegistry.keyers
                 .sortedByDescending { it.priority() }

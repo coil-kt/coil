@@ -73,26 +73,26 @@ private object NonJvmTestKeyers {
 
 class NonJvmKeyerServiceLoaderTest {
 
+    // Private test-only marker classes + idempotent registration isolate this test from the
+    // process-wide ServiceLoaderComponentRegistry without adding production reset APIs.
+    private fun fakeAnyFetcherFactory(onFetch: () -> Unit = {}) = Fetcher.Factory<Any> { _, _, _ ->
+        Fetcher {
+            onFetch()
+            ImageFetchResult(
+                image = FakeImage(),
+                isSampled = false,
+                dataSource = DataSource.MEMORY,
+            )
+        }
+    }
+
     @Test
     fun nonJvmRegisterDiscoversKeyersRespectsPriorityAndSkipsNulls() = runTest {
         NonJvmTestKeyers.ensureRegistered()
         var fetchCount = 0
         val imageLoader = ImageLoader.Builder(context)
             .diskCache(null)
-            .components {
-                add(
-                    Fetcher.Factory<Any> { _, _, _ ->
-                        Fetcher {
-                            fetchCount++
-                            ImageFetchResult(
-                                image = FakeImage(),
-                                isSampled = false,
-                                dataSource = DataSource.MEMORY,
-                            )
-                        }
-                    },
-                )
-            }
+            .components { add(fakeAnyFetcherFactory { fetchCount++ }) }
             .build()
 
         val first = imageLoader.execute(
@@ -128,19 +128,7 @@ class NonJvmKeyerServiceLoaderTest {
         val imageLoader = ImageLoader.Builder(context)
             .diskCache(null)
             .serviceLoaderEnabled(false)
-            .components {
-                add(
-                    Fetcher.Factory<NonJvmServiceLoadedKeyData> { _, _, _ ->
-                        Fetcher {
-                            ImageFetchResult(
-                                image = FakeImage(),
-                                isSampled = false,
-                                dataSource = DataSource.MEMORY,
-                            )
-                        }
-                    },
-                )
-            }
+            .components { add(fakeAnyFetcherFactory()) }
             .build()
 
         val result = imageLoader.execute(

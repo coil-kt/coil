@@ -32,6 +32,8 @@ import coil3.test.utils.size
 import coil3.transform.CircleCropTransformation
 import coil3.util.SystemCallbacks
 import coil3.util.createBitmap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -155,6 +157,7 @@ class EngineInterceptorTest : RobolectricTest() {
 
         val mainThread = Looper.getMainLooper().thread
         val initThread = AtomicReference<Thread?>(null)
+        val initDone = CountDownLatch(1)
         val viewCheckThreadsAfterInit = mutableListOf<Thread>()
         var fetchCount = 0
 
@@ -185,6 +188,7 @@ class EngineInterceptorTest : RobolectricTest() {
             .components {
                 addKeyers {
                     initThread.set(Thread.currentThread())
+                    initDone.countDown()
                     listOf(Keyer { data: HwData, _ -> "lazy:${data.id}" } to HwData::class)
                 }
                 add(
@@ -219,10 +223,11 @@ class EngineInterceptorTest : RobolectricTest() {
                 .build(),
         )
 
+        assertTrue(initDone.await(5, TimeUnit.SECONDS))
         val deadline = System.nanoTime() + 5_000_000_000L
         while (successResult == null && errorThrowable == null && System.nanoTime() < deadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(5)
+            Thread.yield()
         }
         errorThrowable?.let { throw it }
 
