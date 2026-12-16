@@ -10,6 +10,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 import okio.ByteString.Companion.decodeBase64
+import okio.ByteString.Companion.decodeHex
 import org.jetbrains.skia.Color
 import org.jetbrains.skia.impl.use
 
@@ -106,7 +107,38 @@ class ImageSizeExtractionTest {
     }
 
     @Test
-    fun jpegExifAfterFrameHeader() = runTest {
+    fun jpegBigEndianOrientationAfterAnotherTag() {
+        // IFD0 starts at offset 12 and contains ImageWidth followed by Orientation.
+        val tiff = (
+            "4d4d002a0000000c000000000002" +
+                "010000040000000100000010" +
+                "011200030000000100070000" +
+                "00000000"
+            ).decodeHex().toByteArray()
+        val bytes = rotatedJpeg.copyOf(12) + tiff + rotatedJpeg.copyOfRange(38, rotatedJpeg.size)
+        bytes[5] = (8 + tiff.size).toByte()
+        assertEquals(IntPair(8, 16), EncodedImage(bytes).getJpegSize())
+    }
+
+    @Test
+    fun jpegInvalidExifKeepsEncodedDimensions() {
+        for (index in listOf(10, 12, 14, 19, 24, 26)) {
+            // Corrupt the prefix, byte order, magic, IFD offset, tag type, or value count.
+            val bytes = rotatedJpeg.copyOf().apply { this[index] = -1 }
+            assertEquals(IntPair(16, 8), EncodedImage(bytes).getJpegSize(), "Byte $index")
+        }
+    }
+
+    @Test
+    fun jpegOrientationEntryCannotExtendIntoNextSegment() {
+        // End APP1 after the orientation value but before the end of its 12-byte entry.
+        val bytes = rotatedJpeg.copyOf(32) + rotatedJpeg.copyOfRange(38, rotatedJpeg.size)
+        bytes[5] = 28
+        assertEquals(IntPair(16, 8), EncodedImage(bytes).getJpegSize())
+    }
+
+    @Test
+    fun jpegExifAfterFrameHeader() {
         // Move the APP1 segment after SOF and add a fill byte before the marker.
         val frameEnd = rotatedJpeg.indexOf(0xC0.toByte()) + 12
         val bytes = rotatedJpeg.copyOf(2) + rotatedJpeg.copyOfRange(38, frameEnd) +
@@ -135,7 +167,7 @@ class ImageSizeExtractionTest {
     }
 
     @Test
-    fun truncatedJpegSegments() = runTest {
+    fun truncatedJpegSegments() {
         val sof = rotatedJpeg.indexOf(0xC0.toByte()) - 1
         for (length in 0 until sof + 13) {
             assertEquals(UnspecifiedSize, EncodedImage(rotatedJpeg.copyOf(length)).getJpegSize())
@@ -155,7 +187,7 @@ class ImageSizeExtractionTest {
     }
 
     @Test
-    fun testJpegSizeExtraction() = runTest {
+    fun testJpegSizeExtraction() {
         assertEquals(UnspecifiedSize, png.getJpegSize())
         assertEquals(UnspecifiedSize, webp.getJpegSize())
         assertEquals(UnspecifiedSize, webp_VP8X.getJpegSize())

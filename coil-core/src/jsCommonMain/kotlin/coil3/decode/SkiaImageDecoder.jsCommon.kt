@@ -103,40 +103,72 @@ internal suspend fun EncodedImage.getPngSize(): IntPair {
     return size
 }
 
-internal suspend fun EncodedImage.getJpegSize(): IntPair {
-    if (bytes.size < 2 || int16(bytes[0], bytes[1]) != 0xFFD8u) return UnspecifiedSize
+internal fun EncodedImage.getJpegSize(): IntPair {
+    if (bytes.size < 2 || bytes.int16(0) != 0xFFD8u) return UnspecifiedSize
 
     var offset = 2
     var size = UnspecifiedSize
-    var hasExif = false
+    var orientation = 0
     while (offset <= bytes.size - 4) {
-        val marker = int16(bytes[offset], bytes[offset + 1])
+        val marker = bytes.int16(offset)
         if (marker == 0xFFFFu) { // Fill byte.
             offset++
             continue
         }
-        if (marker == 0xFFDAu || marker == 0xFFD9u) break // Start of scan or end of image.
+        if (marker == 0xFFD9u) break // End of image.
+        if (marker == 0xFFDAu) { // Start of scan. EXIF can appear after the frame header.
+            return if (orientation in 5..8) IntPair(size.second, size.first) else size
+        }
 
         offset += 2
-        val length = int16(bytes[offset], bytes[offset + 1]).toInt()
+        val length = bytes.int16(offset).toInt()
         if (length !in 2..bytes.size - offset) break
 
         when (marker) {
-            0xFFE1u -> if (length >= 8 && bytes.int32(offset + 2) == 0x4578_6966u) { // Exif
-                hasExif = true
+            0xFFE1u -> if (orientation == 0) {
+                orientation = bytes.jpegOrientation(offset + 2, offset + length)
             }
             0xFFC4u, 0xFFC8u, 0xFFCCu -> Unit
             in 0xFFC0u..0xFFCFu -> { // Start of frame.
                 if (length < 7) break
-                val height = int16(bytes[offset + 3], bytes[offset + 4])
-                val width = int16(bytes[offset + 5], bytes[offset + 6])
+                val height = bytes.int16(offset + 3)
+                val width = bytes.int16(offset + 5)
                 size = IntPair(width.toInt(), height.toInt())
             }
         }
-        if (hasExif && size != UnspecifiedSize) return getExifSize(size)
         offset += length
     }
     return size
+}
+
+// Read the orientation from IFD0 so the worker can start without waiting for an image load.
+private fun ByteArray.jpegOrientation(start: Int, end: Int): Int {
+    // APP1 must contain "Exif", two zero bytes, a TIFF header, and the entry count.
+    if (end - start < 16 || int32(start) != 0x4578_6966u || int16(start + 4) != 0u) return 0
+
+    val tiff = start + 6
+    val littleEndian = when (int32(tiff)) {
+        0x4949_2A00u -> true
+        0x4D4D_002Au -> false
+        else -> return 0
+    }
+    val offset = int32(tiff + 4, littleEndian).toInt()
+    if (offset !in 8..end - tiff - 2) return 0
+
+    val count = int16(tiff + offset, littleEndian).toInt()
+    var entry = tiff + offset + 2
+    repeat(count) {
+        if (entry > end - 12) return 0
+        // Orientation is a single SHORT stored inline.
+        if (int16(entry, littleEndian) == 0x0112u &&
+            int16(entry + 2, littleEndian) == 3u &&
+            int32(entry + 4, littleEndian) == 1u
+        ) {
+            return int16(entry + 8, littleEndian).toInt()
+        }
+        entry += 12
+    }
+    return 0
 }
 
 internal suspend fun EncodedImage.getWebpSize(): IntPair {
@@ -149,22 +181,22 @@ internal suspend fun EncodedImage.getWebpSize(): IntPair {
 
     return when (bytes.int32(12)) {
         0x5650_3858u -> { // "VP8X" (Extended WebP)
-            val w = int24LE(bytes[24], bytes[25], bytes[26]).toInt() + 1
-            val h = int24LE(bytes[27], bytes[28], bytes[29]).toInt() + 1
+            val w = bytes.int24LE(24).toInt() + 1
+            val h = bytes.int24LE(27).toInt() + 1
             val size = IntPair(w, h)
             if (bytes[20].asInt() and 0x08u != 0u) getExifSize(size) else size
         }
         0x5650_3820u -> { // "VP8" (Lossy WebP)
             // Check Sync Code "0x9D 0x01 0x2A"
             if (bytes[23].asInt() != 0x9Du || bytes[24].asInt() != 0x01u || bytes[25].asInt() != 0x2Au) return UnspecifiedSize
-            val w = (int16LE(bytes[26], bytes[27]) and 0x3FFFu).toInt()
-            val h = (int16LE(bytes[28], bytes[29]) and 0x3FFFu).toInt()
+            val w = (bytes.int16(26, littleEndian = true) and 0x3FFFu).toInt()
+            val h = (bytes.int16(28, littleEndian = true) and 0x3FFFu).toInt()
             IntPair(w, h)
         }
         0x5650_384Cu -> { // "VP8L" (Lossless WebP)
             // Check Lossless
             if (bytes[20].asInt() != 0x2Fu) return UnspecifiedSize
-            val bits = int32LE(bytes[21], bytes[22], bytes[23], bytes[24])
+            val bits = bytes.int32(21, littleEndian = true)
             val w = (bits and 0x3FFFu).toInt() + 1
             val h = ((bits shr 14) and 0x3FFFu).toInt() + 1
             IntPair(w, h)
@@ -173,8 +205,8 @@ internal suspend fun EncodedImage.getWebpSize(): IntPair {
     }
 }
 
-// Browsers differ in which formats they auto-orient. Use the browser's intrinsic size
-// for images with EXIF so our resize dimensions match createImageBitmap.
+// Browsers differ in how they handle PNG and WebP EXIF. Use the browser's intrinsic size
+// for these formats so our resize dimensions match createImageBitmap.
 private suspend fun EncodedImage.getExifSize(fallback: IntPair): IntPair {
     if (fallback.first == fallback.second) return fallback
 
@@ -199,25 +231,19 @@ private fun newImage(): HTMLImageElement? = js("typeof Image === 'function' ? ne
 
 internal val UnspecifiedSize = IntPair(-1, -1)
 
-private fun ByteArray.int32(offset: Int) =
-    int32(this[offset], this[offset + 1], this[offset + 2], this[offset + 3])
+private fun ByteArray.int16(offset: Int, littleEndian: Boolean = false): UInt {
+    val a = this[offset].asInt()
+    val b = this[offset + 1].asInt()
+    return if (littleEndian) (b shl 8) or a else (a shl 8) or b
+}
 
-private fun int16(b1: Byte, b2: Byte): UInt =
-    (b1.asInt() shl 8) or b2.asInt()
+private fun ByteArray.int24LE(offset: Int): UInt =
+    int16(offset, littleEndian = true) or (this[offset + 2].asInt() shl 16)
 
-private fun int24(b1: Byte, b2: Byte, b3: Byte): UInt =
-    (b1.asInt() shl 16) or (b2.asInt() shl 8) or b3.asInt()
-
-private fun int32(b1: Byte, b2: Byte, b3: Byte, b4: Byte): UInt =
-    (int16(b1, b2) shl 16) or int16(b3, b4)
-
-private fun int16LE(b1: Byte, b2: Byte): UInt =
-    int16(b2, b1)
-
-private fun int24LE(b1: Byte, b2: Byte, b3: Byte): UInt =
-    int24(b3, b2, b1)
-
-private fun int32LE(b1: Byte, b2: Byte, b3: Byte, b4: Byte): UInt =
-    int32(b4, b3, b2, b1)
+private fun ByteArray.int32(offset: Int, littleEndian: Boolean = false): UInt {
+    val a = int16(offset, littleEndian)
+    val b = int16(offset + 2, littleEndian)
+    return if (littleEndian) (b shl 16) or a else (a shl 16) or b
+}
 
 private fun Byte.asInt() = this.toUInt() and 0xFFu
