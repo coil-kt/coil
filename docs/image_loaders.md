@@ -73,3 +73,22 @@ val imageLoader = ImageLoader.Builder(context)
 ```
 
 You can access items in the memory and disk caches using their keys, which are returned in an `ImageResult` after an image is loaded. The `ImageResult` is returned by `ImageLoader.execute` or in `ImageRequest.Listener.onSuccess` and `ImageRequest.Listener.onError`.
+
+### Memory cache size
+
+On Android, the memory cache's default max size is 20% of the app's available memory (`ActivityManager.memoryClass`, or `ActivityManager.largeMemoryClass` if the app sets `android:largeHeap`) and 15% on low-RAM devices. Because these values grow with the device's heap size, apps that only display a few images at a time can set a fixed size with `MemoryCache.Builder.maxSizeBytes` instead.
+
+The memory cache holds strong references to recently loaded images up to its max size. It also holds weak references to images that were removed from the cache but are still referenced elsewhere (e.g. by an `ImageView` or `AsyncImage`). These weak references don't count towards the cache's size. Coil doesn't recycle bitmaps: removing an image from the memory cache lets the garbage collector free it once nothing else references it.
+
+### Reducing memory usage in the background
+
+On Android, `memoryCacheMaxSizePercentWhileInBackground` reduces the memory cache's max size while the app's UI isn't visible:
+
+```kotlin
+val imageLoader = ImageLoader.Builder(context)
+    // Release the memory cache's strong references while the app is in the background.
+    .memoryCacheMaxSizePercentWhileInBackground(0.0)
+    .build()
+```
+
+`0.0` frees the most memory. A small value such as `0.25` keeps a few recently used images in memory so returning to the app quickly doesn't have to decode them again. The original max size is restored when one of the app's activities starts, and the memory cache is cleared if the app receives `TRIM_MEMORY_BACKGROUND`.
