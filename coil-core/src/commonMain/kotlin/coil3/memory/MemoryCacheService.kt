@@ -20,9 +20,11 @@ import coil3.size.Size
 import coil3.size.isOriginal
 import coil3.size.pxOrElse
 import coil3.util.Logger
+import coil3.util.findKey
 import coil3.util.isPlaceholderCached
 import coil3.util.key
 import coil3.util.log
+import coil3.util.logMissingKeyer
 import kotlin.math.abs
 
 internal class MemoryCacheService(
@@ -30,6 +32,12 @@ internal class MemoryCacheService(
     private val requestService: RequestService,
     private val logger: Logger?,
 ) {
+
+    internal class CacheKeyLookup(
+        val key: MemoryCache.Key?,
+        val needsLazyKeyerLookup: Boolean,
+        val hasEagerKeyerForType: Boolean,
+    )
 
     /** Create a [MemoryCache.Key] for this request. */
     fun newCacheKey(
@@ -52,11 +60,141 @@ internal class MemoryCacheService(
         eventListener.keyStart(request, mappedData)
         val key = imageLoader.components.key(mappedData, options, logger, TAG)
         eventListener.keyEnd(request, key)
-        if (key == null) {
-            return null
+        return key?.let { buildCacheKey(request, it, options) }
+    }
+
+    /**
+     * Create a [MemoryCache.Key] using eager keyers and any lazy keyers that have already been
+     * initialized, without triggering lazy keyer initialization on the caller's thread.
+     */
+    fun newCacheKeyIfLoaded(
+        request: ImageRequest,
+        mappedData: Any,
+        options: Options,
+        eventListener: EventListener,
+    ): CacheKeyLookup {
+        // Fast path: read and write are both disabled.
+        if (request.memoryCachePolicy == CachePolicy.DISABLED) {
+            return CacheKeyLookup(
+                key = null,
+                needsLazyKeyerLookup = false,
+                hasEagerKeyerForType = false,
+            )
         }
 
-        // Else, create a memory cache key with all extras.
+        // Fast path: an explicit memory cache key has been set.
+        if (request.memoryCacheKey != null) {
+            return CacheKeyLookup(
+                key = MemoryCache.Key(request.memoryCacheKey, request.memoryCacheKeyExtras),
+                needsLazyKeyerLookup = false,
+                hasEagerKeyerForType = false,
+            )
+        }
+
+        // Slow path: create a new memory cache key.
+        eventListener.keyStart(request, mappedData)
+        val components = imageLoader.components
+        var hasEagerKeyerForType = false
+        val eagerKey = findKey(components.eagerKeyers, mappedData, options) {
+            hasEagerKeyerForType = true
+        }
+        if (eagerKey != null) {
+            eventListener.keyEnd(request, eagerKey)
+            return CacheKeyLookup(
+                key = buildCacheKey(request, eagerKey, options),
+                needsLazyKeyerLookup = false,
+                hasEagerKeyerForType = true,
+            )
+        }
+
+        if (!components.hasLazyKeyers) {
+            val cacheKey = finishKeyLookup(
+                key = null,
+                hasKeyerForType = hasEagerKeyerForType,
+                request = request,
+                mappedData = mappedData,
+                options = options,
+                eventListener = eventListener,
+            )
+            return CacheKeyLookup(
+                key = cacheKey,
+                needsLazyKeyerLookup = false,
+                hasEagerKeyerForType = hasEagerKeyerForType,
+            )
+        }
+
+        val initializedLazyKeyers = components.lazyKeyersOrNull
+        if (initializedLazyKeyers == null) {
+            return CacheKeyLookup(
+                key = null,
+                needsLazyKeyerLookup = true,
+                hasEagerKeyerForType = hasEagerKeyerForType,
+            )
+        }
+
+        var hasKeyerForType = hasEagerKeyerForType
+        val lazyKey = findKey(initializedLazyKeyers, mappedData, options) {
+            hasKeyerForType = true
+        }
+        val cacheKey = finishKeyLookup(
+            key = lazyKey,
+            hasKeyerForType = hasKeyerForType,
+            request = request,
+            mappedData = mappedData,
+            options = options,
+            eventListener = eventListener,
+        )
+        return CacheKeyLookup(
+            key = cacheKey,
+            needsLazyKeyerLookup = false,
+            hasEagerKeyerForType = hasEagerKeyerForType,
+        )
+    }
+
+    /**
+     * Resolve a [MemoryCache.Key] from lazy keyers after [newCacheKeyIfLoaded] deferred lookup.
+     */
+    fun resolveLazyCacheKey(
+        request: ImageRequest,
+        mappedData: Any,
+        options: Options,
+        eventListener: EventListener,
+        hasEagerKeyerForType: Boolean,
+    ): MemoryCache.Key? {
+        var hasKeyerForType = hasEagerKeyerForType
+        val lazyKey = findKey(imageLoader.components.resolveLazyKeyers(), mappedData, options) {
+            hasKeyerForType = true
+        }
+        return finishKeyLookup(
+            key = lazyKey,
+            hasKeyerForType = hasKeyerForType,
+            request = request,
+            mappedData = mappedData,
+            options = options,
+            eventListener = eventListener,
+        )
+    }
+
+    private fun finishKeyLookup(
+        key: String?,
+        hasKeyerForType: Boolean,
+        request: ImageRequest,
+        mappedData: Any,
+        options: Options,
+        eventListener: EventListener,
+    ): MemoryCache.Key? {
+        if (key == null && !hasKeyerForType) {
+            logMissingKeyer(mappedData, logger, TAG)
+        }
+        eventListener.keyEnd(request, key)
+        return key?.let { buildCacheKey(request, it, options) }
+    }
+
+    private fun buildCacheKey(
+        request: ImageRequest,
+        key: String,
+        options: Options,
+    ): MemoryCache.Key {
         if (request.transformations.isNotEmpty()) {
             val extras = request.memoryCacheKeyExtras.toMutableMap()
             extras[EXTRA_SIZE] = options.size.toString()

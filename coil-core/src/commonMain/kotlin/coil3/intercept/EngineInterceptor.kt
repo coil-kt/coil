@@ -63,7 +63,13 @@ internal class EngineInterceptor(
             eventListener.mapEnd(request, mappedData)
 
             // Check the memory cache.
-            val cacheKey = memoryCacheService.newCacheKey(request, mappedData, options, eventListener)
+            val keyLookup = memoryCacheService.newCacheKeyIfLoaded(
+                request = request,
+                mappedData = mappedData,
+                options = options,
+                eventListener = eventListener,
+            )
+            var cacheKey = keyLookup.key
             val cacheValue = cacheKey?.let { memoryCacheService.getCacheValue(request, it, size, scale) }
 
             // Fast path: return the value from the memory cache.
@@ -71,8 +77,29 @@ internal class EngineInterceptor(
                 return memoryCacheService.newResult(chain, request, cacheKey, cacheValue)
             }
 
-            // Slow path: fetch, decode, transform, and cache the image.
+            // Slow path: resolve any uninitialized lazy keyers, then fetch, decode, transform, and cache.
             return withContext(request.fetcherCoroutineContext) {
+                if (keyLookup.needsLazyKeyerLookup) {
+                    cacheKey = memoryCacheService.resolveLazyCacheKey(
+                        request = request,
+                        mappedData = mappedData,
+                        options = options,
+                        eventListener = eventListener,
+                        hasEagerKeyerForType = keyLookup.hasEagerKeyerForType,
+                    )
+                    val lazyCacheValue = cacheKey?.let {
+                        memoryCacheService.getCacheValue(request, it, size, scale)
+                    }
+                    if (lazyCacheValue != null) {
+                        return@withContext memoryCacheService.newResult(
+                            chain = chain,
+                            request = request,
+                            cacheKey = cacheKey,
+                            cacheValue = lazyCacheValue,
+                        )
+                    }
+                }
+
                 // Fetch and decode the image.
                 val result = execute(request, mappedData, options, eventListener)
 
