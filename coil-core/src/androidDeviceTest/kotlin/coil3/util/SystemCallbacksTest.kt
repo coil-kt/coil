@@ -3,6 +3,8 @@ package coil3.util
 import android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
 import android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
 import android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleObserver
 import coil3.ImageLoader
 import coil3.RealImageLoader
 import coil3.memory.MemoryCache
@@ -33,7 +35,7 @@ class SystemCallbacksTest {
         // Keep the strong reference to the loader out of the frame that waits for collection.
         fun register(): Pair<AndroidSystemCallbacks, WeakReference<RealImageLoader>> {
             val loader = builder.build() as RealImageLoader
-            val callbacks = AndroidSystemCallbacks(loader)
+            val callbacks = AndroidSystemCallbacks(loader) { FixedProcessLifecycle }
             callbacks.registerMemoryPressureCallbacks()
             callbacks.hide()
             return callbacks to WeakReference(loader, queue)
@@ -208,7 +210,8 @@ class SystemCallbacksTest {
 
     private fun withCallbacks(block: (AndroidSystemCallbacks) -> Unit) {
         val loader = builder.build() as RealImageLoader
-        val callbacks = AndroidSystemCallbacks(loader)
+        // Use a fixed process lifecycle so activities from other tests don't affect this test.
+        val callbacks = AndroidSystemCallbacks(loader) { FixedProcessLifecycle }
         callbacks.registerMemoryPressureCallbacks()
         try {
             block(callbacks)
@@ -216,5 +219,11 @@ class SystemCallbacksTest {
             callbacks.shutdown()
             loader.shutdown()
         }
+    }
+
+    private object FixedProcessLifecycle : Lifecycle() {
+        override val currentState get() = State.RESUMED
+        override fun addObserver(observer: LifecycleObserver) {}
+        override fun removeObserver(observer: LifecycleObserver) {}
     }
 }
