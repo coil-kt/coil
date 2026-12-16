@@ -32,7 +32,7 @@ interface AsyncImageModelEqualityDelegate {
         @JvmField val Default = object : AsyncImageModelEqualityDelegate {
 
             override fun equals(self: Any?, other: Any?): Boolean {
-                if (this === other) return true
+                if (self === other) return true
                 if (self !is ImageRequest || other !is ImageRequest) return self == other
                 return self.context == other.context &&
                     self.data == other.data &&
