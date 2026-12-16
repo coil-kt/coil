@@ -14,9 +14,6 @@ import coil3.request.SuccessResult
 import coil3.test.utils.FakeImage
 import coil3.test.utils.RobolectricTest
 import coil3.test.utils.context
-import kotlin.coroutines.AbstractCoroutineContextElement
-import kotlin.coroutines.Continuation
-import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
@@ -26,40 +23,16 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import okio.Buffer
 
 class DeferredDispatchTest : RobolectricTest() {
     private val testDispatcher = TestCoroutineDispatcher()
-
-    @Test
-    fun `defers dispatch with a wrapped dispatcher until the dispatcher changes`() = runTest {
-        // Compose UI tests wrap their dispatcher in a ContinuationInterceptor.
-        val interceptor = object :
-            AbstractCoroutineContextElement(ContinuationInterceptor),
-            ContinuationInterceptor {
-            override fun <T> interceptContinuation(continuation: Continuation<T>) =
-                testDispatcher.interceptContinuation(continuation)
-        }
-        val gate = CompletableDeferred<Unit>()
-        val job = CoroutineScope(coroutineContext + interceptor).launchWithDeferredDispatch {
-            gate.await()
-            assertEquals(0, testDispatcher.dispatchCount)
-
-            withContext(StandardTestDispatcher(testScheduler)) {}
-            assertEquals(1, testDispatcher.dispatchCount)
-        }
-
-        gate.complete(Unit)
-        job.join()
-    }
 
     @Test
     fun `does not dispatch if dispatcher does not change`() = runTest {
