@@ -28,6 +28,17 @@ class LruMutableMapTest {
     }
 
     @Test
+    fun setValueUpdatesValueWithoutChangingAccessOrder() {
+        val map = LruMutableMap<String, Int>()
+        map["one"] = 1
+        map["two"] = 2
+
+        assertEquals(1, map.entries.first().setValue(10))
+        assertEquals(listOf("one", "two"), map.keys.toList())
+        assertEquals(listOf(10, 2), map.values.toList())
+    }
+
+    @Test
     fun getNonexistentKey() {
         val map = LruMutableMap<String, Int>()
 
