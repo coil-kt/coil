@@ -44,11 +44,7 @@ internal class NonAndroidRequestService(
             request.memoryCachePolicy,
             request.diskCachePolicy,
             request.networkCachePolicy,
-            when {
-                request.defaults.extras.asMap().isEmpty() -> request.extras
-                request.extras.asMap().isEmpty() -> request.defaults.extras
-                else -> request.defaults.extras + request.extras
-            },
+            request.defaults.extras + request.extras,
         )
     }
 
