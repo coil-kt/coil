@@ -1,10 +1,16 @@
 package coil3.decode
 
+import coil3.request.Options
+import coil3.size.Size
+import coil3.test.utils.context
+import coil3.toBitmap
 import coil3.util.IntPair
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 import okio.ByteString.Companion.decodeBase64
+import org.jetbrains.skia.Color
 import org.jetbrains.skia.impl.use
 
 class ImageSizeExtractionTest {
@@ -21,34 +27,6 @@ class ImageSizeExtractionTest {
             "2gAIAQIBAT8Q6VvS2QGL/8QAGhAAAwEAAwAAAAAAAAAAAAAAAAEhETFBUf/aAAgBAQABPxCvLSdjW8bD" +
             "41SmhXz6f//Z"
         ).decodeBase64()!!.toByteArray()
-    private val exifOrientation6 = intArrayOf(
-        0x4D, 0x4D, // Big endian.
-        0x00, 0x2A, // TIFF magic number.
-        0x00, 0x00, 0x00, 0x08, // IFD0 offset.
-        0x00, 0x01, // Entry count.
-        0x01, 0x12, // Orientation tag.
-        0x00, 0x03, // SHORT.
-        0x00, 0x00, 0x00, 0x01, // Value count.
-        0x00, 0x06, 0x00, 0x00, // Orientation 6.
-        0x00, 0x00, 0x00, 0x00, // Next IFD offset.
-    )
-    private val jpegWithExifOrientation6 = intArrayOf(
-        0xFF, 0xD8, // SOI.
-        0xFF, 0xE1, // APP1.
-        0x00, 0x22, // Segment length.
-        0x45, 0x78, 0x69, 0x66, 0x00, 0x00, // Exif header.
-        *exifOrientation6,
-        0xFF, 0xC0, // SOF0.
-        0x00, 0x11, // Segment length.
-        0x08, // Precision.
-        0x00, 0x14, // Height.
-        0x00, 0x0A, // Width.
-        0x03, // Component count.
-        0x01, 0x11, 0x00,
-        0x02, 0x11, 0x00,
-        0x03, 0x11, 0x00,
-        0xFF, 0xD9, // EOI.
-    ).map { it.toByte() }.toByteArray()
     private val png = (
         "iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAAXNSR0IB2cksfwAAAARnQU1BAACxjwv8" +
             "YQUAAAAgY0hSTQAAeiYAAICEAAD6AAAAgOgAAHUwAADqYAAAOpgAABdwnLpRPAAAAAlwSFlzAAAuIwAA" +
@@ -56,22 +34,6 @@ class ImageSizeExtractionTest {
             "ARWTZAhkOpcpEihsRJfX/K+75gJudrNWwJORN1NXD9u5+C3ixcMRQh+d7lKGuoh9nbLzFcp3uT/LG3VR" +
             "Ps8KSNENWM+pI9YAAAAASUVORK5CYII="
         ).decodeBase64()!!.toByteArray()
-    private val pngWithExifOrientation6 = intArrayOf(
-        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, // PNG signature.
-        0x00, 0x00, 0x00, 0x0D, // Chunk length.
-        0x49, 0x48, 0x44, 0x52, // IHDR.
-        0x00, 0x00, 0x00, 0x0A, // Width.
-        0x00, 0x00, 0x00, 0x14, // Height.
-        0x08, 0x02, 0x00, 0x00, 0x00, // Remaining IHDR data.
-        0x00, 0x00, 0x00, 0x00, // CRC.
-        0x00, 0x00, 0x00, 0x1A, // Chunk length.
-        0x65, 0x58, 0x49, 0x66, // eXIf.
-        *exifOrientation6,
-        0x00, 0x00, 0x00, 0x00, // CRC.
-        0x00, 0x00, 0x00, 0x00, // Chunk length.
-        0x49, 0x45, 0x4E, 0x44, // IEND.
-        0x00, 0x00, 0x00, 0x00, // CRC.
-    ).map { it.toByte() }.toByteArray()
     private val webp = (
         "UklGRqIAAABXRUJQVlA4IJYAAADwAgCdASoKAAoAAMASJbACdLoAkQDpAPRJB8C1GwNIEAD+/6IdbkpT" +
             "r3YsZ4X/1vOP/VLJh8T8lz82YxIyGV47BcfOmEaVCS1fRi4yFYwxUOO1HZ89ljeH9gTrmUf/FaTKevz1" +
@@ -99,33 +61,6 @@ class ImageSizeExtractionTest {
             "AJ0BKggACAAAwBIlsAJ0ugH4AALPcx3gAP7/uxe17up9/+aTPv/y6r/41ak0v5gXaD6ln/ZB83KC/1/p" +
             "vpt+76Zy/Bl2/uXv+ZqHfL4BJ6v8lOMxG+DLt/bsAAA="
         ).decodeBase64()!!.toByteArray()
-    private val webpWithExifOrientation6 = intArrayOf(
-        0x52, 0x49, 0x46, 0x46, // RIFF.
-        0x38, 0x00, 0x00, 0x00, // File size.
-        0x57, 0x45, 0x42, 0x50, // WEBP.
-        0x56, 0x50, 0x38, 0x58, // VP8X.
-        0x0A, 0x00, 0x00, 0x00, // Chunk length.
-        0x08, 0x00, 0x00, 0x00, // EXIF flag and reserved bytes.
-        0x09, 0x00, 0x00, // Canvas width minus one.
-        0x13, 0x00, 0x00, // Canvas height minus one.
-        0x45, 0x58, 0x49, 0x46, // EXIF.
-        0x1A, 0x00, 0x00, 0x00, // Chunk length.
-        *exifOrientation6,
-    ).map { it.toByte() }.toByteArray()
-    private val webpWithExifPrefixOrientation6 = intArrayOf(
-        0x52, 0x49, 0x46, 0x46, // RIFF.
-        0x3E, 0x00, 0x00, 0x00, // File size.
-        0x57, 0x45, 0x42, 0x50, // WEBP.
-        0x56, 0x50, 0x38, 0x58, // VP8X.
-        0x0A, 0x00, 0x00, 0x00, // Chunk length.
-        0x08, 0x00, 0x00, 0x00, // EXIF flag and reserved bytes.
-        0x09, 0x00, 0x00, // Canvas width minus one.
-        0x13, 0x00, 0x00, // Canvas height minus one.
-        0x45, 0x58, 0x49, 0x46, // EXIF.
-        0x20, 0x00, 0x00, 0x00, // Chunk length.
-        0x45, 0x78, 0x69, 0x66, 0x00, 0x00, // Exif header.
-        *exifOrientation6,
-    ).map { it.toByte() }.toByteArray()
     private val bmp = (
         "Qk1uAgAAAAAAAIoAAAB8AAAACwAAAAsAAAABACAAAwAAAOQBAAATCwAAEwsAAAAAAAAAAAAAAAD/AAD/" +
             "AAD/AAAAAAAA/0JHUnMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
@@ -140,43 +75,109 @@ class ImageSizeExtractionTest {
             "Bv8AAgD/AQIA/wIBAP8AAgD/AAIA/w=="
         ).decodeBase64()!!.toByteArray()
 
+    // 16x8 images with a black left half, a white right half, and EXIF orientation 6.
+    private val rotatedJpeg = (
+        "/9j/4QAiRXhpZgAASUkqAAgAAAABABIBAwABAAAABgAAAAAAAAD/4AAQSkZJRgABAQAAAQABAAD/2wBD" +
+            "AAIBAQEBAQIBAQECAgICAgQDAgICAgUEBAMEBgUGBgYFBgYGBwkIBgcJBwYGCAsICQoKCgoKBggLDAsK" +
+            "DAkKCgr/wAALCAAIABABAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACv/EABQQAQAAAAAAAAAAAAAAAAAA" +
+            "AAD/2gAIAQEAAD8AP+f4/9k="
+        ).decodeBase64()!!.toByteArray()
+    private val rotatedPng = (
+        "iVBORw0KGgoAAAANSUhEUgAAABAAAAAIAQAAAADYDUI6AAAAGmVYSWZJSSoACAAAAAEAEgEDAAEAAAAG" +
+            "AAAAAAAAALdIESkAAAAOSURBVAjXY2D4z4ANAQBbvAf5ocdF6gAAAABJRU5ErkJggg=="
+        ).decodeBase64()!!.toByteArray()
+    private val rotatedWebp = (
+        "UklGRl4AAABXRUJQVlA4WAoAAAAIAAAADwAABwAAVlA4IB4AAABQAQCdASoQAAgAAIAIJaQABHQAAP60" +
+            "///+GmAAAABFWElGGgAAAElJKgAIAAAAAQASAQMAAQAAAAYAAAAAAAAA"
+        ).decodeBase64()!!.toByteArray()
+    private val prefixedWebp = (
+        "UklGRmQAAABXRUJQVlA4WAoAAAAIAAAADwAABwAAVlA4IB4AAABQAQCdASoQAAgAAIAIJaQABHQAAP60" +
+            "///+GmAAAABFWElGIAAAAEV4aWYAAElJKgAIAAAAAQASAQMAAQAAAAYAAAAAAAAA"
+        ).decodeBase64()!!.toByteArray()
+
     @Test
-    fun testPngSizeExtraction() {
+    fun jpegOrientationIncludesMirroredAndInvalidValues() = runTest {
+        for (orientation in 0..9) {
+            val bytes = rotatedJpeg.copyOf()
+            bytes[30] = orientation.toByte() // TIFF orientation value, little endian.
+            val expected = if (orientation in 5..8) IntPair(8, 16) else IntPair(16, 8)
+            assertEquals(expected, getOriginalSize(bytes), "Orientation $orientation")
+        }
+    }
+
+    @Test
+    fun jpegExifAfterFrameHeader() = runTest {
+        // Move the APP1 segment after SOF and add a fill byte before the marker.
+        val frameEnd = rotatedJpeg.indexOf(0xC0.toByte()) + 12
+        val bytes = rotatedJpeg.copyOf(2) + rotatedJpeg.copyOfRange(38, frameEnd) +
+            0xFF.toByte() + rotatedJpeg.copyOfRange(2, 38) +
+            rotatedJpeg.copyOfRange(frameEnd, rotatedJpeg.size)
+        assertEquals(IntPair(8, 16), getJpegSize(bytes))
+    }
+
+    @Test
+    fun resizedImagesMatchBrowserOrientation() = runTest {
+        val options = Options(context, size = Size(8, 8))
+        for (bytes in listOf(rotatedJpeg, rotatedPng, rotatedWebp, prefixedWebp)) {
+            val result = decodeBitmap(options, bytes.copyOf())
+            assertTrue(result.isSampled)
+            result.image.toBitmap().use { bitmap ->
+                // Browsers can ignore EXIF in some formats. The white half should always
+                // be at the far end of the longer axis.
+                val topRight = Color.getR(bitmap.getColor(bitmap.width - 1, 0))
+                val bottomLeft = Color.getR(bitmap.getColor(0, bitmap.height - 1))
+                assertTrue(maxOf(topRight, bottomLeft) > 240)
+                assertTrue(minOf(topRight, bottomLeft) < 15)
+                assertEquals(if (topRight > bottomLeft) 8 else 4, bitmap.width)
+                assertEquals(if (topRight > bottomLeft) 4 else 8, bitmap.height)
+            }
+        }
+    }
+
+    @Test
+    fun truncatedJpegSegments() = runTest {
+        val sof = rotatedJpeg.indexOf(0xC0.toByte()) - 1
+        for (length in 0 until sof + 13) {
+            assertEquals(UnspecifiedSize, getJpegSize(rotatedJpeg.copyOf(length)))
+        }
+        // The frame header is complete, but the browser cannot load the truncated image.
+        assertEquals(IntPair(16, 8), getJpegSize(rotatedJpeg.copyOf(sof + 13)))
+    }
+
+    @Test
+    fun testPngSizeExtraction() = runTest {
         assertEquals(UnspecifiedSize, getPngSize(jpeg))
         assertEquals(UnspecifiedSize, getPngSize(webp))
         assertEquals(UnspecifiedSize, getPngSize(webp_VP8X))
         assertEquals(UnspecifiedSize, getPngSize(webp_VP8L))
         assertEquals(UnspecifiedSize, getPngSize(bmp))
         assertEquals(IntPair(10, 10), getPngSize(png))
-        assertEquals(IntPair(20, 10), getPngSize(pngWithExifOrientation6))
     }
 
     @Test
-    fun testJpegSizeExtraction() {
+    fun testJpegSizeExtraction() = runTest {
         assertEquals(UnspecifiedSize, getJpegSize(png))
         assertEquals(UnspecifiedSize, getJpegSize(webp))
         assertEquals(UnspecifiedSize, getJpegSize(webp_VP8X))
         assertEquals(UnspecifiedSize, getJpegSize(webp_VP8L))
         assertEquals(UnspecifiedSize, getJpegSize(bmp))
         assertEquals(IntPair(10, 10), getJpegSize(jpeg))
-        assertEquals(IntPair(20, 10), getJpegSize(jpegWithExifOrientation6))
     }
 
     @Test
-    fun testWebpSizeExtraction() {
+    fun testWebpSizeExtraction() = runTest {
         assertEquals(UnspecifiedSize, getWebpSize(png))
         assertEquals(UnspecifiedSize, getWebpSize(jpeg))
         assertEquals(UnspecifiedSize, getWebpSize(bmp))
         assertEquals(IntPair(10, 10), getWebpSize(webp))
         assertEquals(IntPair(9, 9), getWebpSize(webp_VP8L))
         assertEquals(IntPair(8, 8), getWebpSize(webp_VP8X))
-        assertEquals(IntPair(20, 10), getWebpSize(webpWithExifOrientation6))
-        assertEquals(IntPair(20, 10), getWebpSize(webpWithExifPrefixOrientation6))
     }
 
     @Test
-    fun testShortHeaders() {
+    fun testShortHeaders() = runTest {
         assertEquals(UnspecifiedSize, getPngSize(png.copyOf(23)))
+        assertEquals(IntPair(16, 8), getPngSize(rotatedPng.copyOf(48)))
         assertEquals(UnspecifiedSize, getJpegSize(jpeg.copyOf(9)))
         assertEquals(UnspecifiedSize, getWebpSize(webp.copyOf(29)))
         assertEquals(UnspecifiedSize, getPngSize(byteArrayOf()))
@@ -185,7 +186,7 @@ class ImageSizeExtractionTest {
     }
 
     @Test
-    fun testInvalidWebpHeaders() {
+    fun testInvalidWebpHeaders() = runTest {
         val invalidLossy = webp.copyOf().apply { this[23] = 0 }
         val invalidLossless = webp_VP8L.copyOf().apply { this[20] = 0 }
         val unknownChunk = webp.copyOf().apply { this[12] = 0 }
@@ -201,8 +202,6 @@ class ImageSizeExtractionTest {
         assertEquals(IntPair(10, 10), getOriginalSize(webp))
         assertEquals(IntPair(9, 9), getOriginalSize(webp_VP8L))
         assertEquals(IntPair(8, 8), getOriginalSize(webp_VP8X))
-        assertEquals(IntPair(20, 10), getOriginalSize(pngWithExifOrientation6))
-        assertEquals(IntPair(20, 10), getOriginalSize(webpWithExifOrientation6))
     }
 
     @Test
