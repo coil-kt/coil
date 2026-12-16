@@ -111,33 +111,6 @@ class AnimatedSkiaImageDecoderTest {
     }
 
     @Test
-    fun decoderUsesImageLoaderDefaultsUnlessOverridden() = runTest {
-        val loader = ImageLoader.Builder(context)
-            .repeatCount(0)
-            .maxBitmapSize(Size(80, 80))
-            .build()
-        try {
-            val request = ImageRequest.Builder(context)
-                .data(animatedGifBytes())
-                .build()
-            val result = assertIs<SuccessResult>(loader.execute(request))
-            assertIs<AnimatedSkiaImage>(result.image).use { image ->
-                assertEquals(1L, image.maxIterationCount)
-                assertEquals(80, image.width)
-            }
-
-            val overriddenRequest = request.newBuilder().repeatCount(2).build()
-            val overridden = assertIs<SuccessResult>(loader.execute(overriddenRequest))
-            assertIs<AnimatedSkiaImage>(overridden.image).use { image ->
-                assertEquals(3L, image.maxIterationCount)
-                assertEquals(80, image.width)
-            }
-        } finally {
-            loader.shutdown()
-        }
-    }
-
-    @Test
     fun bitmapTransformationUsesFirstFrameOnlyWhenConversionIsAllowed() = runTest {
         val request = ImageRequest.Builder(context)
             .data(animatedGifBytes())

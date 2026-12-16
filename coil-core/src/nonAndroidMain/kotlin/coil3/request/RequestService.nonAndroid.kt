@@ -2,7 +2,6 @@ package coil3.request
 
 import coil3.ImageLoader
 import coil3.memory.MemoryCache
-import coil3.plus
 import coil3.size.Size
 import coil3.util.Logger
 import coil3.util.SystemCallbacks
@@ -44,11 +43,7 @@ internal class NonAndroidRequestService(
             request.memoryCachePolicy,
             request.diskCachePolicy,
             request.networkCachePolicy,
-            when {
-                request.defaults.extras.asMap().isEmpty() -> request.extras
-                request.extras.asMap().isEmpty() -> request.defaults.extras
-                else -> request.defaults.extras + request.extras
-            },
+            request.extras,
         )
     }
 
