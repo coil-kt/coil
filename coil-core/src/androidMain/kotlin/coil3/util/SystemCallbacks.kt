@@ -8,6 +8,7 @@ import android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
 import android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE
 import android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
 import android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+import android.content.Context
 import android.content.res.Configuration
 import android.os.Handler
 import android.os.Looper
@@ -19,6 +20,7 @@ import coil3.RealImageLoader
 import coil3.annotation.VisibleForTesting
 import coil3.memory.MemoryCache
 import coil3.memoryCacheMaxSizePercentWhileInBackground
+import coil3.memoryCacheMaxSizeScreens
 
 internal actual fun SystemCallbacks(
     imageLoader: RealImageLoader,
@@ -49,11 +51,13 @@ internal class AndroidSystemCallbacks(
     private var appliedMaxSize = 0L
     @VisibleForTesting var observedLifecycle: Lifecycle? = null
         private set
+    private val memoryCacheMaxSizeScreens = imageLoader.options.memoryCacheMaxSizeScreens
 
     @Synchronized
     override fun registerMemoryPressureCallbacks() {
         if (application != null) return
-        val options = imageLoader.get()?.options ?: return
+        val imageLoader = imageLoader.get() ?: return
+        val options = imageLoader.options
         val application = options.application
         if (application !is Application) {
             options.logger?.log(TAG, Logger.Level.Verbose) {
@@ -63,6 +67,7 @@ internal class AndroidSystemCallbacks(
         }
         this.application = application
         application.registerComponentCallbacks(this)
+        updateForegroundMaxSize(imageLoader)
 
         if (options.memoryCacheMaxSizePercentWhileInBackground != 1.0) {
             // The system doesn't dispatch TRIM_MEMORY_UI_HIDDEN while the process is kept at a
@@ -75,7 +80,7 @@ internal class AndroidSystemCallbacks(
                         lifecycle.addObserver(this)
                         observedLifecycle = lifecycle
                         if (lifecycle.currentState == Lifecycle.State.CREATED) {
-                            val imageLoader = imageLoader.get()
+                            val imageLoader = this.imageLoader.get()
                             if (imageLoader != null &&
                                 imageLoader.options.memoryCacheLazy.isInitialized()
                             ) {
@@ -119,6 +124,43 @@ internal class AndroidSystemCallbacks(
         }
     }
 
+    /**
+     * Return the memory cache's max size while the app is in the foreground.
+     *
+     * @see memoryCacheMaxSizeScreens
+     */
+    private fun MemoryCache.foregroundMaxSize(context: Context): Long {
+        if (memoryCacheMaxSizeScreens == Double.POSITIVE_INFINITY) {
+            return initialMaxSize
+        }
+
+        val displayMetrics = context.resources.displayMetrics
+        val screenBytes = BYTES_PER_PIXEL * displayMetrics.widthPixels * displayMetrics.heightPixels
+        if (screenBytes <= 0) {
+            return initialMaxSize
+        }
+        return minOf((memoryCacheMaxSizeScreens * screenBytes).toLong(), initialMaxSize)
+    }
+
+    /** Set the memory cache's max size to its foreground max size unless it's restricted. */
+    @Synchronized
+    private fun updateForegroundMaxSize(imageLoader: RealImageLoader) {
+        if (memoryCacheMaxSizeScreens == Double.POSITIVE_INFINITY ||
+            this.memoryCache != null ||
+            !imageLoader.options.memoryCacheLazy.isInitialized()
+        ) {
+            return
+        }
+
+        val application = application ?: return
+        val memoryCache = imageLoader.memoryCache ?: return
+        memoryCache.maxSize = memoryCache.foregroundMaxSize(application)
+
+        imageLoader.options.logger?.log(TAG, Logger.Level.Verbose) {
+            "Setting $memoryCache's max size to ${memoryCache.maxSize} bytes."
+        }
+    }
+
     @Synchronized
     private fun registerActivityCallbacks(imageLoader: RealImageLoader) {
         if (this.memoryCache != null) return
@@ -128,10 +170,10 @@ internal class AndroidSystemCallbacks(
         if (percent == 1.0) return
 
         val memoryCache = imageLoader.memoryCache ?: return
-        val initialMaxSize = memoryCache.initialMaxSize
-        if (initialMaxSize == 0L) return
+        val foregroundSize = memoryCache.foregroundMaxSize(application)
+        if (foregroundSize == 0L) return
 
-        val newMaxSize = (percent * initialMaxSize).toLong()
+        val newMaxSize = (percent * foregroundSize).toLong()
         val currentMaxSize = memoryCache.maxSize
         if (currentMaxSize <= newMaxSize) return
 
@@ -155,7 +197,14 @@ internal class AndroidSystemCallbacks(
         // Preserve any changes the app made while the UI was hidden.
         val memoryCache = memoryCacheReference.get() ?: return
         if (memoryCache.maxSize != appliedMaxSize) return
-        memoryCache.maxSize = previousMaxSize
+        val application = application
+        memoryCache.maxSize = if (
+            memoryCacheMaxSizeScreens != Double.POSITIVE_INFINITY && application != null
+        ) {
+            memoryCache.foregroundMaxSize(application)
+        } else {
+            previousMaxSize
+        }
 
         imageLoader.get()?.options?.logger?.log(TAG, Logger.Level.Verbose) {
             "Restoring $memoryCache's max size to ${memoryCache.maxSize} bytes."
@@ -179,7 +228,9 @@ internal class AndroidSystemCallbacks(
     override fun onLowMemory() = onTrimMemory(TRIM_MEMORY_COMPLETE)
 
     override fun onConfigurationChanged(newConfig: Configuration) {
-        if (imageLoader.get() == null) shutdown()
+        val imageLoader = imageLoader.get() ?: return shutdown()
+        // The display size may have changed.
+        updateForegroundMaxSize(imageLoader)
     }
 
     private fun runOnMainThread(block: () -> Unit) {
@@ -192,5 +243,6 @@ internal class AndroidSystemCallbacks(
 
     private companion object {
         private const val TAG = "AndroidSystemCallbacks"
+        private const val BYTES_PER_PIXEL = 4L
     }
 }

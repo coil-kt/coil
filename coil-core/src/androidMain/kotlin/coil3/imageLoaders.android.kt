@@ -1,5 +1,6 @@
 package coil3
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import androidx.lifecycle.Lifecycle
@@ -65,8 +66,8 @@ private val imageDecoderEnabledKey = Extras.Key(default = true)
 
 /**
  * Reduces the memory cache's [MemoryCache.maxSize] to a [percent] of [MemoryCache.initialMaxSize]
- * while the app is in the background (i.e. while its process lifecycle state is not at least
- * [Lifecycle.State.STARTED]).
+ * (or of the limit set by [memoryCacheMaxSizeScreens], if set) while the app is in the background
+ * (i.e. while its process lifecycle state is not at least [Lifecycle.State.STARTED]).
  *
  * This option helps proactively free up memory while the app's UI isn't visible. Lower values
  * free up more memory. Setting this option to 1.0 (the default) will not reduce the memory cache's
@@ -82,5 +83,37 @@ internal val RealImageLoader.Options.memoryCacheMaxSizePercentWhileInBackground:
     get() = defaults.extras.getOrDefault(memoryCacheMaxSizePercentWhileInBackgroundKey)
 
 private val memoryCacheMaxSizePercentWhileInBackgroundKey = Extras.Key(default = 1.0)
+
+// endregion
+// region memoryCacheMaxSizeScreens
+
+/**
+ * Limits the memory cache's [MemoryCache.maxSize] to the number of bytes needed to hold [screens]
+ * full-screen images at the current display size while the app is in the foreground. Each pixel
+ * is counted as 4 bytes (the size of a [Bitmap.Config.ARGB_8888] pixel).
+ *
+ * The limit never exceeds [MemoryCache.initialMaxSize], so the size set with
+ * [MemoryCache.Builder.maxSizePercent] or [MemoryCache.Builder.maxSizeBytes] remains an upper
+ * bound. The limit is recomputed when the device's configuration changes (e.g. when a foldable
+ * device is unfolded or the display size changes). If
+ * [memoryCacheMaxSizePercentWhileInBackground] is also set, its percent is applied to this limit
+ * while the app is in the background.
+ *
+ * Limiting the memory cache to a few screens of images keeps its size proportional to the images
+ * the app can display at once, instead of to the app's heap size, which is larger on devices with
+ * more RAM. This option is disabled by default.
+ *
+ * NOTE: This option overwrites [MemoryCache.maxSize]. Avoid setting [MemoryCache.maxSize]
+ * manually when it is enabled.
+ */
+fun ImageLoader.Builder.memoryCacheMaxSizeScreens(screens: Double) = apply {
+    require(screens.isFinite() && screens > 0.0) { "screens must be finite and > 0.0." }
+    extras[memoryCacheMaxSizeScreensKey] = screens
+}
+
+internal val RealImageLoader.Options.memoryCacheMaxSizeScreens: Double
+    get() = defaults.extras.getOrDefault(memoryCacheMaxSizeScreensKey)
+
+private val memoryCacheMaxSizeScreensKey = Extras.Key(default = Double.POSITIVE_INFINITY)
 
 // endregion
