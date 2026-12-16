@@ -1,5 +1,6 @@
 package coil3
 
+import coil3.annotation.InternalCoilApi
 import coil3.annotation.Poko
 import coil3.request.ImageRequest
 import coil3.request.Options
@@ -50,6 +51,13 @@ class Extras private constructor(
         }
 
         constructor(map: Map<Key<*>, Any>) {
+            data = map.toMutableMap()
+        }
+
+        // https://youtrack.jetbrains.com/issue/KT-85981
+        @InternalCoilApi
+        @Suppress("UNUSED_PARAMETER")
+        constructor(map: Map<out Key<*>, Any>, swiftExport: Unit = Unit) {
             data = map.toMutableMap()
         }
 

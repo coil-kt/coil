@@ -1,5 +1,6 @@
 import coil3.addAllMultiplatformTargets
 import coil3.multiplatformAndroidLibrary
+import org.jetbrains.kotlin.gradle.swiftexport.ExperimentalSwiftExportDsl
 
 plugins {
     id("com.android.kotlin.multiplatform.library")
@@ -21,6 +22,14 @@ multiplatformAndroidLibrary(name = "coil3.core") {
 }
 
 kotlin {
+    export {
+        @OptIn(ExperimentalSwiftExportDsl::class)
+        swift {
+            moduleName = "CoilCore"
+            rootPackage = "coil3"
+        }
+    }
+
     sourceSets {
         commonMain {
             dependencies {

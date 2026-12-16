@@ -36,6 +36,44 @@ After that's imported you can load images from the network using the `ImageView.
 imageView.load("https://example.com/image.jpg")
 ```
 
+## Swift
+
+The `coil` and `coil-core` modules export their APIs to Swift. Build the experimental Swift package from the repository root on a Mac with Xcode installed.
+
+```shell
+./gradlew :coil:assembleReleaseSwiftPackage
+```
+
+In Xcode, add `coil/build/swift/Release` as a local package and select the `Coil` product. The package supports arm64 devices and simulators on iOS 18.5+ and tvOS 18.5+, and Apple silicon Macs on macOS 26+.
+
+```swift
+import Coil
+import Foundation
+
+let url = URL(string: "https://example.com/image.jpg")!
+let image = try await ImageLoader.shared.image(from: url)
+
+let request = ImageRequest(url: url, size: CGSize(width: 120, height: 120), scale: .fill)
+let thumbnail = try await ImageLoader.shared.image(for: request)
+```
+
+The loader returns a `UIImage` on iOS and tvOS or an `NSImage` on macOS. It accepts network, file, and data URLs. Network requests use Ktor's Darwin engine. Loading failures throw an error and cancelling the Swift task cancels the request.
+
+Sizes are in pixels. Both scale modes preserve the aspect ratio. The default `.fit` keeps the whole image within the requested size. Use `.fill` to cover the requested size and crop the result in your view.
+
+For more options, `makeBuilder()` gives you the Kotlin builders exported by `CoilCore`. You can pass a built request directly to the loader.
+
+```swift
+let loader = ImageLoader.makeBuilder().build()
+let customRequest = try ImageRequest(url: url).makeBuilder()
+    .memoryCacheKey(key: "avatar")
+    .build()
+let avatar = try await loader.image(for: customRequest)
+```
+
+!!! Note
+    Swift export cannot represent the nested generic types in `Extras.Builder` and `ComponentRegistry.Builder.addFetcherFactories`. These declarations are hidden from Swift and Objective-C. They remain available in Kotlin.
+
 ## Configuring the singleton ImageLoader
 
 By default, Coil includes a singleton `ImageLoader`. The `ImageLoader` executes incoming `ImageRequest`s by fetching, decoding, caching, and returning the result. You don't need to configure your `ImageLoader`; if you don't Coil will create the singleton `ImageLoader` with the default configuration.

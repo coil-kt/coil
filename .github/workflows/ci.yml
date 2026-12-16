@@ -81,6 +81,11 @@ jobs:
             - name: Unit tests
               run: ./gradlew iosSimulatorArm64Test tvosSimulatorArm64Test macosArm64Test
 
+            - name: Swift package tests
+              run: |
+                  ./gradlew :coil:assembleDebugSwiftPackage
+                  swift test --package-path coil/build/swift/Debug
+
     instrumentation-tests:
         name: Instrumentation tests
         runs-on: ubuntu-latest
