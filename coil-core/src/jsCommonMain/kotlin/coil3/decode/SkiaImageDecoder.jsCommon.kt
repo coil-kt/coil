@@ -90,9 +90,10 @@ internal suspend fun getPngSize(bytes: ByteArray): IntPair {
         when (bytes.int32(offset + 4)) {
             0x6558_4966u -> { // eXIf
                 val end = offset + 8 + length
-                if (bytes.tiffOrientation(offset + 8, end) !in 5..8) return size
-                if (bytes.crc32(offset + 4, end) != bytes.int32(end)) return size
-                return if (rotatesPng.await()) size.swapped() else size
+                if (bytes.crc32(offset + 4, end) == bytes.int32(end)) {
+                    val orientation = bytes.tiffOrientation(offset + 8, end)
+                    return if (orientation in 5..8 && rotatesPng.await()) size.swapped() else size
+                }
             }
             0x4944_4154u, 0x4945_4E44u -> break // IDAT or IEND
         }
@@ -130,7 +131,7 @@ internal fun getJpegSize(bytes: ByteArray): IntPair {
     var swapDimensions: Boolean? = null
     while (offset <= bytes.size - 4) {
         val marker = bytes.int16(offset)
-        if (marker == 0xFFFFu) { // Fill byte.
+        if (marker !in 0xFF01u..0xFFFEu) { // Skip padding and repeated 0xFF fill bytes.
             offset++
             continue
         }
@@ -225,6 +226,7 @@ private fun ByteArray.tiffOrientation(tiff: Int, end: Int): Int {
     return 0
 }
 
+/** Assumes the current 10-byte VP8X header when locating subsequent WebP chunks. */
 internal suspend fun getWebpSize(bytes: ByteArray): IntPair {
     if (bytes.size < 30) return UnspecifiedSize
 

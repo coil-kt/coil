@@ -166,6 +166,14 @@ class ImageSizeExtractionTest {
         assertEquals(IntPair(8, 16), getJpegSize(bytes))
     }
 
+    @Test
+    fun jpegKeepsOrientationAcrossPaddingAfterFrameHeader() {
+        val frameEnd = rotatedJpeg.indexOf(0xC0.toByte()) + 12
+        val bytes = rotatedJpeg.copyOf(frameEnd) + byteArrayOf(0) +
+            rotatedJpeg.copyOfRange(frameEnd, rotatedJpeg.size)
+        assertEquals(IntPair(8, 16), getJpegSize(bytes))
+    }
+
     private fun jpegWithDeferredHeight(tail: String): ByteArray {
         // Clear the SOF height and replace EOI with the supplied end of the first scan.
         val bytes = rotatedJpeg.copyOf(rotatedJpeg.size - 2)
@@ -215,6 +223,15 @@ class ImageSizeExtractionTest {
     fun pngIgnoresExifWithInvalidCrc() = runTest {
         val bytes = rotatedPng.copyOf().apply { this[67] = 0 } // Corrupt only the eXIf CRC.
         assertEquals(IntPair(16, 8), getPngSize(bytes))
+    }
+
+    @Test
+    fun pngReadsValidExifAfterCorruptChunk() = runTest {
+        val prefix = rotatedPng.copyOf(71).apply { this[67] = 0 } // Corrupt the first eXIf CRC.
+        val bytes = prefix + rotatedPng.copyOfRange(33, rotatedPng.size)
+        assertEquals(getPngSize(rotatedPng), getPngSize(bytes))
+        bytes[59] = 1 // The corrupt chunk's orientation must not affect the result.
+        assertEquals(getPngSize(rotatedPng), getPngSize(bytes))
     }
 
     @Test
