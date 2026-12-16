@@ -9,27 +9,25 @@ import coil3.size.Precision
 import coil3.util.IntPair
 import coil3.util.component1
 import coil3.util.component2
-import kotlin.coroutines.resume
+import kotlin.io.encoding.Base64
 import kotlin.js.ExperimentalWasmJsInterop
 import kotlin.js.JsAny
 import kotlin.js.JsArray
-import kotlin.js.js
+import kotlin.js.Promise
 import kotlin.js.set
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.CompletableDeferred
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.impl.use
 import org.khronos.webgl.toInt8Array
-import org.w3c.dom.HTMLImageElement
-import org.w3c.dom.url.URL
+import org.w3c.dom.ImageBitmap
 import org.w3c.files.Blob
 
 internal actual suspend fun decodeBitmap(
     options: Options,
     bytes: ByteArray,
 ): DecodeResult {
-    val encoded = EncodedImage(bytes)
-    val (srcWidth, srcHeight) = encoded.getOriginalSize()
+    val (srcWidth, srcHeight) = getOriginalSize(bytes)
     val (dstWidth, dstHeight) = DecodeUtils.computeDstSize(
         srcWidth = srcWidth,
         srcHeight = srcHeight,
@@ -54,7 +52,7 @@ internal actual suspend fun decodeBitmap(
     val outWidth = (multiplier * srcWidth).toInt()
     val outHeight = (multiplier * srcHeight).toInt()
 
-    val bitmap: Bitmap = decodeImageAsync(encoded.blob, outWidth, outHeight)
+    val bitmap: Bitmap = decodeImageAsync(bytes, outWidth, outHeight)
 
     return DecodeResult(
         image = bitmap.asImage(),
@@ -62,20 +60,15 @@ internal actual suspend fun decodeBitmap(
     )
 }
 
-internal class EncodedImage(val bytes: ByteArray) {
-    // Share the encoded data between EXIF sizing and the worker. On Wasm, toInt8Array copies it.
-    val blob = Blob(JsArray<JsAny?>().apply { set(0, bytes.toInt8Array()) })
-}
-
 // Reading PNG, JPEG, and WebP headers is faster than Image.makeFromEncoded(bytes).
-internal suspend fun EncodedImage.getOriginalSize(): IntPair {
-    val pngSize = getPngSize()
+internal suspend fun getOriginalSize(bytes: ByteArray): IntPair {
+    val pngSize = getPngSize(bytes)
     if (pngSize != UnspecifiedSize) return pngSize
 
-    val jpegSize = getJpegSize()
+    val jpegSize = getJpegSize(bytes)
     if (jpegSize != UnspecifiedSize) return jpegSize
 
-    val webpSize = getWebpSize()
+    val webpSize = getWebpSize(bytes)
     if (webpSize != UnspecifiedSize) return webpSize
 
     // Fallback for others
@@ -84,7 +77,7 @@ internal suspend fun EncodedImage.getOriginalSize(): IntPair {
     }
 }
 
-internal suspend fun EncodedImage.getPngSize(): IntPair {
+internal suspend fun getPngSize(bytes: ByteArray): IntPair {
     if (bytes.size < 24 || bytes.int32(0) != 0x8950_4E47u || bytes.int32(4) != 0x0D0A_1A0Au) {
         return UnspecifiedSize
     }
@@ -95,15 +88,18 @@ internal suspend fun EncodedImage.getPngSize(): IntPair {
         val length = bytes.int32(offset).toInt()
         if (length !in 0..bytes.size - offset - 12) break
         when (bytes.int32(offset + 4)) {
-            0x6558_4966u -> return getExifSize(size) // eXIf
-            0x4945_4E44u -> break // IEND
+            0x6558_4966u -> { // eXIf
+                val orientation = bytes.tiffOrientation(offset + 8, offset + 8 + length)
+                return if (orientation in 5..8 && rotatesPng.await()) size.swapped() else size
+            }
+            0x4944_4154u, 0x4945_4E44u -> break // IDAT or IEND
         }
         offset += length + 12
     }
     return size
 }
 
-internal fun EncodedImage.getJpegSize(): IntPair {
+internal fun getJpegSize(bytes: ByteArray): IntPair {
     if (bytes.size < 2 || bytes.int16(0) != 0xFFD8u) return UnspecifiedSize
 
     var offset = 2
@@ -117,7 +113,7 @@ internal fun EncodedImage.getJpegSize(): IntPair {
         }
         if (marker == 0xFFD9u) break // End of image.
         if (marker == 0xFFDAu) { // Start of scan. EXIF can appear after the frame header.
-            return if (orientation in 5..8) IntPair(size.second, size.first) else size
+            return if (orientation in 5..8) size.swapped() else size
         }
 
         offset += 2
@@ -125,8 +121,8 @@ internal fun EncodedImage.getJpegSize(): IntPair {
         if (length !in 2..bytes.size - offset) break
 
         when (marker) {
-            0xFFE1u -> if (orientation == 0) {
-                orientation = bytes.jpegOrientation(offset + 2, offset + length)
+            0xFFE1u -> if (orientation == 0 && bytes.hasExifPrefix(offset + 2, length - 2)) {
+                orientation = bytes.tiffOrientation(offset + 8, offset + length)
             }
             0xFFC4u, 0xFFC8u, 0xFFCCu -> Unit
             in 0xFFC0u..0xFFCFu -> { // Start of frame.
@@ -141,12 +137,14 @@ internal fun EncodedImage.getJpegSize(): IntPair {
     return size
 }
 
-// Read the orientation from IFD0 so the worker can start without waiting for an image load.
-private fun ByteArray.jpegOrientation(start: Int, end: Int): Int {
-    // APP1 must contain "Exif", two zero bytes, a TIFF header, and the entry count.
-    if (end - start < 16 || int32(start) != 0x4578_6966u || int16(start + 4) != 0u) return 0
+private fun IntPair.swapped() = IntPair(second, first)
 
-    val tiff = start + 6
+private fun ByteArray.hasExifPrefix(start: Int, length: Int) =
+    length >= 6 && int32(start) == 0x4578_6966u && int16(start + 4) == 0u // Exif\0\0
+
+// Read the orientation from IFD0 without crossing the segment or chunk boundary.
+private fun ByteArray.tiffOrientation(tiff: Int, end: Int): Int {
+    if (end - tiff < 10) return 0
     val littleEndian = when (int32(tiff)) {
         0x4949_2A00u -> true
         0x4D4D_002Au -> false
@@ -171,7 +169,7 @@ private fun ByteArray.jpegOrientation(start: Int, end: Int): Int {
     return 0
 }
 
-internal suspend fun EncodedImage.getWebpSize(): IntPair {
+internal suspend fun getWebpSize(bytes: ByteArray): IntPair {
     if (bytes.size < 30) return UnspecifiedSize
 
     // Check "RIFF" and "WEBP" signatures.
@@ -184,7 +182,7 @@ internal suspend fun EncodedImage.getWebpSize(): IntPair {
             val w = bytes.int24LE(24).toInt() + 1
             val h = bytes.int24LE(27).toInt() + 1
             val size = IntPair(w, h)
-            if (bytes[20].asInt() and 0x08u != 0u) getExifSize(size) else size
+            if (bytes[20].asInt() and 0x08u != 0u && bytes.isWebpRotated()) size.swapped() else size
         }
         0x5650_3820u -> { // "VP8" (Lossy WebP)
             // Check Sync Code "0x9D 0x01 0x2A"
@@ -205,29 +203,58 @@ internal suspend fun EncodedImage.getWebpSize(): IntPair {
     }
 }
 
-// Browsers differ in how they handle PNG and WebP EXIF. Use the browser's intrinsic size
-// for these formats so our resize dimensions match createImageBitmap.
-private suspend fun EncodedImage.getExifSize(fallback: IntPair): IntPair {
-    if (fallback.first == fallback.second) return fallback
-
-    val image = newImage() ?: return fallback
-    val url = URL.createObjectURL(blob)
-    try {
-        return suspendCancellableCoroutine { continuation ->
-            image.onload = { continuation.resume(IntPair(image.naturalWidth, image.naturalHeight)) }
-            image.onerror = { _, _, _, _, _ -> continuation.resume(fallback); null }
-            image.src = url
+private suspend fun ByteArray.isWebpRotated(): Boolean {
+    val length = int32(4, littleEndian = true).toInt()
+    if (length !in 22..size - 8) return false
+    val end = 8 + length
+    var offset = 30 // Skip RIFF, WEBP, and VP8X.
+    while (offset <= end - 8) {
+        val start = offset + 8
+        val chunkSize = int32(offset + 4, littleEndian = true).toInt()
+        if (chunkSize !in 0..end - start) break
+        if (int32(offset) == 0x4558_4946u) { // EXIF
+            val prefixed = hasExifPrefix(start, chunkSize)
+            val tiff = if (prefixed) start + 6 else start
+            if (tiffOrientation(tiff, start + chunkSize) !in 5..8) return false
+            return if (prefixed) rotatesPrefixedWebp.await() else rotatesWebp.await()
         }
-    } finally {
-        image.onload = null
-        image.onerror = null
-        image.removeAttribute("src")
-        URL.revokeObjectURL(url)
+        offset = start + chunkSize + (chunkSize and 1) // RIFF chunks are even-padded.
     }
+    return false
 }
 
-// Image is unavailable in web workers.
-private fun newImage(): HTMLImageElement? = js("typeof Image === 'function' ? new Image() : null")
+// Browsers differ in which images they auto-orient. Check once per encoding using a
+// 16x8 image with orientation 6, only when the first rotated image needs it.
+private fun detectsRotation(base64: String) = lazy {
+    val result = CompletableDeferred<Boolean>()
+    val blob = Blob(JsArray<JsAny?>().apply { set(0, Base64.decode(base64).toInt8Array()) })
+    val _ = createImageBitmap(blob).then(
+        onFulfilled = { bitmap ->
+            result.complete(bitmap.width < bitmap.height)
+            bitmap.close()
+            null
+        },
+        onRejected = { result.complete(false); null },
+    )
+    result
+}
+
+private external fun createImageBitmap(blob: Blob): Promise<ImageBitmap>
+
+private val rotatesPng by detectsRotation(
+    "iVBORw0KGgoAAAANSUhEUgAAABAAAAAIAQAAAADYDUI6AAAAGmVYSWZJSSoACAAAAAEAEgEDAAEAAAAG" +
+        "AAAAAAAAALdIESkAAAAOSURBVAjXY2D4z4ANAQBbvAf5ocdF6gAAAABJRU5ErkJggg==",
+)
+
+private val rotatesWebp by detectsRotation(
+    "UklGRl4AAABXRUJQVlA4WAoAAAAIAAAADwAABwAAVlA4IB4AAABQAQCdASoQAAgAAIAIJaQABHQAAP60" +
+        "///+GmAAAABFWElGGgAAAElJKgAIAAAAAQASAQMAAQAAAAYAAAAAAAAA",
+)
+
+private val rotatesPrefixedWebp by detectsRotation(
+    "UklGRmQAAABXRUJQVlA4WAoAAAAIAAAADwAABwAAVlA4IB4AAABQAQCdASoQAAgAAIAIJaQABHQAAP60" +
+        "///+GmAAAABFWElGIAAAAEV4aWYAAElJKgAIAAAAAQASAQMAAQAAAAYAAAAAAAAA",
+)
 
 internal val UnspecifiedSize = IntPair(-1, -1)
 

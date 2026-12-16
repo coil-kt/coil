@@ -6,8 +6,10 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.js.ExperimentalWasmJsInterop
 import kotlin.js.JsAny
+import kotlin.js.JsArray
 import kotlin.js.asJsException
 import kotlin.js.js
+import kotlin.js.set
 import kotlin.js.unsafeCast
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellableContinuation
@@ -23,6 +25,7 @@ import org.jetbrains.skiko.ExperimentalSkikoApi
 import org.jetbrains.skiko.InternalSkikoApi
 import org.jetbrains.skiko.wasm.awaitSkiko
 import org.khronos.webgl.ArrayBuffer
+import org.khronos.webgl.toInt8Array
 import org.w3c.dom.MessageEvent
 import org.w3c.dom.Worker
 import org.w3c.dom.events.Event
@@ -53,9 +56,10 @@ self.onmessage = async (e) => {
         return;
     }
 
-    const { blob, w, h } = e.data;
+    const { data, w, h } = e.data;
     active.add(id);
     try {
+        var blob = new Blob([data]);
         var bmp = null;
         try {
             bmp = await createImageBitmap(blob, {
@@ -140,12 +144,12 @@ private val worker by lazy {
 
 @OptIn(ExperimentalSkikoApi::class)
 internal suspend fun decodeImageAsync(
-    blob: Blob,
+    bytes: ByteArray,
     width: Int,
     height: Int,
 ): Bitmap {
     // async decodes an image to a bitmap on a special web worker. doesn't block UI thread :)
-    val webBitmap = decodeBlobToBitmap(blob, width, height)
+    val webBitmap = decodeBytesToBitmap(bytes, width, height)
 
     suspendAwaitSkiko()
     val colorInfo = ColorInfo(
@@ -175,8 +179,8 @@ internal suspend fun suspendAwaitSkiko(): JsAny = suspendCancellableCoroutine { 
     )
 }
 
-private suspend fun decodeBlobToBitmap(
-    blob: Blob,
+private suspend fun decodeBytesToBitmap(
+    bytes: ByteArray,
     width: Int,
     height: Int,
 ): ArrayBuffer = suspendCancellableCoroutine { continuation ->
@@ -188,8 +192,10 @@ private suspend fun decodeBlobToBitmap(
         }
     }
 
+    val buffer = bytes.toInt8Array().buffer
+    val transfer = JsArray<JsAny>().apply { set(0, buffer) }
     try {
-        worker.postMessage(WebWorkerRequest(id, blob, width, height))
+        worker.postMessage(WebWorkerRequest(id, buffer, width, height), transfer)
     } catch (throwable: Throwable) {
         pendingRequests.remove(id)
         if (continuation.isActive) {
@@ -200,10 +206,10 @@ private suspend fun decodeBlobToBitmap(
 
 private fun WebWorkerRequest(
     id: String,
-    blob: Blob,
+    buffer: ArrayBuffer,
     width: Int,
     height: Int,
-): JsAny = js("({ kind: 'decode', id: id, blob: blob, w: width, h: height })")
+): JsAny = js("({ kind: 'decode', id: id, data: buffer, w: width, h: height })")
 
 private fun WebWorkerCancelRequest(id: String): JsAny = js("({ kind: 'cancel', id: id })")
 
