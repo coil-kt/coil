@@ -1,5 +1,6 @@
 package coil3.util
 
+import coil3.ComponentRegistry
 import coil3.ImageLoader
 import coil3.decode.DataSource
 import coil3.fetch.Fetcher
@@ -7,11 +8,15 @@ import coil3.fetch.ImageFetchResult
 import coil3.key.Keyer
 import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
+import coil3.request.Options
 import coil3.request.SuccessResult
 import coil3.serviceLoaderEnabled
 import coil3.test.utils.FakeImage
 import coil3.test.utils.RobolectricTest
 import coil3.test.utils.context
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -162,5 +167,38 @@ class KeyerServiceLoaderTest : RobolectricTest() {
         assertNull(result.memoryCacheKey)
         assertTrue(ServiceLoaderComponentRegistry.keyers.isNotEmpty())
         assertFalse(imageLoader.components.keyers.any { it.second == ServiceLoadedKeyData::class })
+    }
+
+    @Test
+    fun `cross-thread copy during initialization does not block or duplicate init`() {
+        val options = Options(context)
+        var initCount = 0
+        val enteredInit = CountDownLatch(1)
+        val allowFinish = CountDownLatch(1)
+
+        val original = ComponentRegistry.Builder()
+            .addKeyers {
+                initCount++
+                enteredInit.countDown()
+                assertTrue(allowFinish.await(5, TimeUnit.SECONDS))
+                listOf(Keyer { data: ServiceLoadedKeyData, _ -> "lazy:${data.id}" } to ServiceLoadedKeyData::class)
+            }
+            .build()
+
+        var originalKey: String? = null
+        val worker = thread {
+            originalKey = original.key(ServiceLoadedKeyData("1"), options)
+        }
+
+        assertTrue(enteredInit.await(5, TimeUnit.SECONDS))
+        // Copying while another thread holds the Lazy initialization lock must not block.
+        val copyDuringInit = original.newBuilder().build()
+        allowFinish.countDown()
+        worker.join(5000)
+
+        assertFalse(worker.isAlive)
+        assertEquals("lazy:1", originalKey)
+        assertEquals("lazy:2", copyDuringInit.key(ServiceLoadedKeyData("2"), options))
+        assertEquals(1, initCount)
     }
 }

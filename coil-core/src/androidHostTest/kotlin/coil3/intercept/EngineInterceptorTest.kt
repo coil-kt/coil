@@ -1,8 +1,11 @@
 package coil3.intercept
 
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
+import android.os.Looper
+import android.widget.ImageView
 import coil3.EventListener
 import coil3.ImageLoader
 import coil3.RealImageLoader
@@ -22,17 +25,24 @@ import coil3.request.SuccessResult
 import coil3.request.transformations
 import coil3.serviceLoaderEnabled
 import coil3.size.Size
+import coil3.target.ImageViewTarget
 import coil3.test.utils.RobolectricTest
 import coil3.test.utils.context
 import coil3.test.utils.size
 import coil3.transform.CircleCropTransformation
 import coil3.util.SystemCallbacks
 import coil3.util.createBitmap
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
+import org.robolectric.Shadows
 
 class EngineInterceptorTest : RobolectricTest() {
 
@@ -137,6 +147,91 @@ class EngineInterceptorTest : RobolectricTest() {
         assertEquals(DataSource.MEMORY_CACHE, second.dataSource)
         assertEquals(first.memoryCacheKey, second.memoryCacheKey)
         assertEquals(1, fetchCount)
+    }
+
+    @Test
+    fun `lazy keyer hardware cache validation runs on main thread for ViewTarget`() {
+        data class HwData(val id: String)
+
+        val mainThread = Looper.getMainLooper().thread
+        val initThread = AtomicReference<Thread?>(null)
+        val viewCheckThreadsAfterInit = mutableListOf<Thread>()
+        var fetchCount = 0
+
+        val imageView = object : ImageView(context) {
+            override fun isAttachedToWindow(): Boolean {
+                if (initThread.get() != null) {
+                    synchronized(viewCheckThreadsAfterInit) {
+                        viewCheckThreadsAfterInit += Thread.currentThread()
+                    }
+                }
+                return true
+            }
+
+            override fun isHardwareAccelerated(): Boolean {
+                if (initThread.get() != null) {
+                    synchronized(viewCheckThreadsAfterInit) {
+                        viewCheckThreadsAfterInit += Thread.currentThread()
+                    }
+                }
+                return true
+            }
+        }
+
+        val imageLoader = ImageLoader.Builder(context)
+            .diskCache(null)
+            .serviceLoaderEnabled(false)
+            .fetcherCoroutineContext(Dispatchers.IO)
+            .components {
+                addKeyers {
+                    initThread.set(Thread.currentThread())
+                    listOf(Keyer { data: HwData, _ -> "lazy:${data.id}" } to HwData::class)
+                }
+                add(
+                    Fetcher.Factory<HwData> { _, _, _ ->
+                        Fetcher {
+                            fetchCount++
+                            ImageFetchResult(
+                                image = createBitmap().asImage(),
+                                isSampled = false,
+                                dataSource = DataSource.MEMORY,
+                            )
+                        }
+                    },
+                )
+            }
+            .build()
+
+        val cachedBitmap = createBitmap(config = Bitmap.Config.HARDWARE).asImage()
+        imageLoader.memoryCache!![MemoryCache.Key("lazy:hw")] = MemoryCache.Value(cachedBitmap)
+
+        var successResult: SuccessResult? = null
+        var errorThrowable: Throwable? = null
+        imageLoader.enqueue(
+            ImageRequest.Builder(context)
+                .data(HwData("hw"))
+                .size(100, 100)
+                .target(ImageViewTarget(imageView))
+                .listener(
+                    onSuccess = { _, result -> successResult = result },
+                    onError = { _, result -> errorThrowable = result.throwable },
+                )
+                .build(),
+        )
+
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (successResult == null && errorThrowable == null && System.nanoTime() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+        errorThrowable?.let { throw it }
+
+        val result = assertNotNull(successResult)
+        assertEquals(DataSource.MEMORY_CACHE, result.dataSource)
+        assertEquals(0, fetchCount)
+        assertNotSame(mainThread, assertNotNull(initThread.get()))
+        assertTrue(viewCheckThreadsAfterInit.isNotEmpty())
+        assertTrue(viewCheckThreadsAfterInit.all { it === mainThread })
     }
 
     private fun newInterceptor(key: String? = TEST_KEY): EngineInterceptor {

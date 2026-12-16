@@ -31,12 +31,13 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
+import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
 class MemoryCacheServiceTest : RobolectricTest() {
 
     @Test
-    fun `newCacheKey - null key`() {
+    fun `newCacheKey - null key`() = runTest {
         val service = newService(key = null)
         val request = createRequest(context)
         val options = Options(context, size = Size.ORIGINAL)
@@ -46,7 +47,7 @@ class MemoryCacheServiceTest : RobolectricTest() {
     }
 
     @Test
-    fun `newCacheKey - simple key`() {
+    fun `newCacheKey - simple key`() = runTest {
         val service = newService()
         val request = createRequest(context)
         val options = Options(context, size = Size.ORIGINAL)
@@ -56,7 +57,7 @@ class MemoryCacheServiceTest : RobolectricTest() {
     }
 
     @Test
-    fun `newCacheKey - params only`() {
+    fun `newCacheKey - params only`() = runTest {
         val service = newService()
         val memoryCacheKeyExtras = createFakeMemoryCacheKeyExtras()
         val request = createRequest(context) {
@@ -69,7 +70,7 @@ class MemoryCacheServiceTest : RobolectricTest() {
     }
 
     @Test
-    fun `newCacheKey - transformations only`() {
+    fun `newCacheKey - transformations only`() = runTest {
         val service = newService()
         val transformations = createFakeTransformations()
         val request = createRequest(context) {
@@ -87,7 +88,7 @@ class MemoryCacheServiceTest : RobolectricTest() {
     }
 
     @Test
-    fun `newCacheKey - complex key`() {
+    fun `newCacheKey - complex key`() = runTest {
         val service = newService(key = TEST_KEY)
         val memoryCacheKeyExtras = createFakeMemoryCacheKeyExtras()
         val transformations = createFakeTransformations()
