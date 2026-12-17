@@ -38,6 +38,8 @@ internal class AndroidSystemCallbacks(
 
     // A shared memory cache can outlive its image loader. Keep a weak reference so we can restore its size.
     private var memoryCache: WeakReference<MemoryCache>? = null
+    private var previousMaxSize = 0L
+    private var appliedMaxSize = 0L
 
     @Synchronized
     override fun registerMemoryPressureCallbacks() {
@@ -90,7 +92,13 @@ internal class AndroidSystemCallbacks(
         val initialMaxSize = memoryCache.initialMaxSize
         if (initialMaxSize == 0L) return
 
-        memoryCache.maxSize = (percent * initialMaxSize).toLong()
+        val newMaxSize = (percent * initialMaxSize).toLong()
+        val currentMaxSize = memoryCache.maxSize
+        if (currentMaxSize <= newMaxSize) return
+
+        previousMaxSize = currentMaxSize
+        appliedMaxSize = newMaxSize
+        memoryCache.maxSize = newMaxSize
         this.memoryCache = WeakReference(memoryCache)
         application.registerActivityLifecycleCallbacks(this)
 
@@ -105,8 +113,10 @@ internal class AndroidSystemCallbacks(
         this.memoryCache = null
         application?.unregisterActivityLifecycleCallbacks(this)
 
+        // Preserve any changes the app made while the UI was hidden.
         val memoryCache = memoryCacheReference.get() ?: return
-        memoryCache.maxSize = memoryCache.initialMaxSize
+        if (memoryCache.maxSize != appliedMaxSize) return
+        memoryCache.maxSize = previousMaxSize
 
         imageLoader.get()?.options?.logger?.log(TAG, Logger.Level.Verbose) {
             "Restoring $memoryCache's max size to ${memoryCache.maxSize} bytes."
