@@ -2,6 +2,7 @@ import coil3.JsWasmTestService
 import coil3.enableComposeMetrics
 import coil3.groupId
 import coil3.publicModules
+import coil3.registerLinuxSysroots
 import coil3.versionName
 import com.diffplug.gradle.spotless.SpotlessExtension
 import dev.drewhamilton.poko.gradle.PokoPluginExtension
@@ -55,6 +56,10 @@ dependencies {
     for (module in publicModules) {
         dokka(project(":$module"))
     }
+}
+
+if (HostManager.hostIsMac) {
+    registerLinuxSysroots()
 }
 
 val jsWasmTestService = gradle.sharedServices.registerIfAbsent(

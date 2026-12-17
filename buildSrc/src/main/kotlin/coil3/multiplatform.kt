@@ -108,9 +108,14 @@ fun Project.addAllMultiplatformTargets(
             if (HostManager.host.family != Family.LINUX) {
                 targets.withType<KotlinNativeTarget>().configureEach {
                     if (konanTarget.family == Family.LINUX) {
-                        // Linking Skiko test binaries requires Linux system libraries.
                         binaries.withType<TestExecutable>().configureEach {
-                            linkTaskProvider.configure { enabled = false }
+                            linkTaskProvider.configure {
+                                if (HostManager.hostIsMac) {
+                                    configureLinuxTestLink()
+                                } else {
+                                    enabled = false
+                                }
+                            }
                         }
                         val linuxTargetName = name
                         tasks.withType<KotlinNativeTest>().configureEach {
