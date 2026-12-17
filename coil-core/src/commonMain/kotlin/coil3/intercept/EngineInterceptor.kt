@@ -258,7 +258,8 @@ internal suspend fun transform(
         transformation.transform(bitmap, options.size).also { currentCoroutineContext().ensureActive() }
     }
     eventListener.transformEnd(request, output)
-    return result.copy(image = output.asImage())
+    // A transformation can return the input bitmap or retain pixels that must not be cached.
+    return result.copy(image = output.asImage(shareable = image.shareable))
 }
 
 /** Convert [image] to a [Bitmap]. */
