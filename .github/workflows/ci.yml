@@ -24,9 +24,11 @@ jobs:
               with:
                   distribution: 'zulu'
                   java-version: ${{ env.JAVA_VERSION }}
-
-            - name: Check Gradle wrapper
-              uses: gradle/actions/wrapper-validation@v6
+            - uses: gradle/actions/setup-gradle@v6
+              timeout-minutes: 5
+              with:
+                  validate-wrappers: true
+                  cache-overwrite-existing: true
 
             - name: Check style
               run: ./gradlew spotlessCheck
@@ -51,9 +53,9 @@ jobs:
                   distribution: 'zulu'
                   java-version: ${{ env.JAVA_VERSION }}
             - uses: gradle/actions/setup-gradle@v6
-              continue-on-error: true
               timeout-minutes: 5
               with:
+                  validate-wrappers: true
                   cache-overwrite-existing: true
 
             - name: Install Skiko native dependencies
@@ -73,9 +75,9 @@ jobs:
                   distribution: 'zulu'
                   java-version: ${{ env.JAVA_VERSION }}
             - uses: gradle/actions/setup-gradle@v6
-              continue-on-error: true
               timeout-minutes: 5
               with:
+                  validate-wrappers: true
                   cache-overwrite-existing: true
 
             - name: Unit tests
@@ -96,9 +98,9 @@ jobs:
                   distribution: 'zulu'
                   java-version: ${{ env.JAVA_VERSION }}
             - uses: gradle/actions/setup-gradle@v6
-              continue-on-error: true
               timeout-minutes: 5
               with:
+                  validate-wrappers: true
                   cache-overwrite-existing: true
 
             - name: Enable KVM
@@ -128,9 +130,9 @@ jobs:
                   distribution: 'zulu'
                   java-version: ${{ env.JAVA_VERSION }}
             - uses: gradle/actions/setup-gradle@v6
-              continue-on-error: true
               timeout-minutes: 5
               with:
+                  validate-wrappers: true
                   cache-overwrite-existing: true
 
             - name: Build Compose and View samples
@@ -150,9 +152,9 @@ jobs:
                   distribution: 'zulu'
                   java-version: ${{ env.JAVA_VERSION }}
             - uses: gradle/actions/setup-gradle@v6
-              continue-on-error: true
               timeout-minutes: 5
               with:
+                  validate-wrappers: true
                   cache-overwrite-existing: true
 
             - name: Build iOS sample
@@ -164,12 +166,23 @@ jobs:
         timeout-minutes: 180
         if: github.repository == 'coil-kt/coil' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/2.x')
         needs: [checks, unit-tests, unit-tests-macos, instrumentation-tests, build-samples, build-samples-macos]
+        # Queue snapshot jobs to avoid overlapping uploads to Sonatype (HTTP 429).
+        concurrency:
+            group: deploy-snapshot
+            queue: single
+            cancel-in-progress: false
         steps:
             - uses: actions/checkout@v7
             - uses: actions/setup-java@v6
               with:
                   distribution: 'zulu'
                   java-version: ${{ env.JAVA_VERSION }}
+            - uses: gradle/actions/setup-gradle@v6
+              timeout-minutes: 5
+              with:
+                  validate-wrappers: true
+                  cache-overwrite-existing: true
+                  cache-read-only: true
 
             - name: Deploy snapshot
               env:
@@ -189,6 +202,12 @@ jobs:
               with:
                   distribution: 'zulu'
                   java-version: ${{ env.JAVA_VERSION }}
+            - uses: gradle/actions/setup-gradle@v6
+              timeout-minutes: 5
+              with:
+                  validate-wrappers: true
+                  cache-overwrite-existing: true
+                  cache-read-only: true
             - uses: actions/setup-python@v7
               with:
                   python-version: '3.x'
