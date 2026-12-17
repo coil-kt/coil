@@ -69,10 +69,7 @@ internal open class LruCache<K : Any, V : Any>(maxSize: Long) {
                 break
             }
 
-            val (key, value) = map.entries.first()
-            map.remove(key)
-            this.size -= safeSizeOf(key, value)
-            entryRemoved(key, value, null)
+            remove(map.keys.first())
         }
     }
 

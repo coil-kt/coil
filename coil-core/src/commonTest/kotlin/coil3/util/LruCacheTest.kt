@@ -114,6 +114,29 @@ class LruCacheTest {
     }
 
     @Test
+    fun trimEvictsInAccessOrderAndUpdatesSize() {
+        val removed = mutableListOf<Pair<String, Int>>()
+        val cache = object : LruCache<String, Int>(maxSize = 6) {
+            override fun sizeOf(key: String, value: Int) = value.toLong()
+
+            override fun entryRemoved(key: String, oldValue: Int, newValue: Int?) {
+                assertNull(newValue)
+                removed += key to oldValue
+            }
+        }
+        cache.put("one", 1)
+        cache.put("two", 2)
+        cache.put("three", 3)
+        cache["one"]
+
+        cache.trimToSize(1)
+
+        assertEquals(listOf("two" to 2, "three" to 3), removed)
+        assertEquals(1L, cache.size)
+        assertEquals(1, cache["one"])
+    }
+
+    @Test
     fun setMaxSizeEvicts() {
         val cache = LruCache<String, Int>(maxSize = 3)
         cache.put("one", 1)
