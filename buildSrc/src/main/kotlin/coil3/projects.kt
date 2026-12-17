@@ -61,25 +61,24 @@ private fun Project.configureKotlinMultiplatform() {
 private fun Project.configureSkikoLinuxRuntime() {
     if (HostManager.host != KonanTarget.LINUX_X64) return
 
+    fun runtimeDirectory(file: String) = providers.exec {
+        commandLine("cc", "-print-file-name=$file")
+    }.standardOutput.asText.map { java.io.File(it.trim()).canonicalFile.parent.removePrefix("/") }
+
     // Skiko needs newer C and C++ runtimes than Kotlin/Native's Linux sysroot provides.
-    val runtimes = listOf("libstdc++.so.6", "libc.so.6").map { library ->
-        providers.exec {
-            commandLine("cc", "-print-file-name=$library")
-        }.standardOutput.asText.map { it.trim() }
+    val sysroot = runtimeDirectory("crt1.o").zip(runtimeDirectory("crtbegin.o")) { crt, gcc ->
+        "-Xoverride-konan-properties=targetSysRoot.linux_x64=/;" +
+            "crtFilesLocation.linux_x64=$crt;libGcc.linux_x64=$gcc;" +
+            "abiSpecificLibraries.linux_x64=$crt"
     }
     val linkerOptions = providers.exec {
         commandLine("pkg-config", "--libs", "fontconfig", "gl")
-        // Kotlin/Native uses its own sysroot, so include the host's system library directories.
-        environment("PKG_CONFIG_ALLOW_SYSTEM_LIBS", "1")
     }.standardOutput.asText.map { output ->
         output.trim().split(Regex("\\s+")).flatMap { listOf("-linker-option", it) }
     }
     tasks.withType<KotlinNativeLink>().configureEach {
         if (binary.target.konanTarget == KonanTarget.LINUX_X64) {
-            for (runtime in runtimes) {
-                toolOptions.freeCompilerArgs.add("-linker-option")
-                toolOptions.freeCompilerArgs.add(runtime)
-            }
+            toolOptions.freeCompilerArgs.add(sysroot)
             toolOptions.freeCompilerArgs.addAll(linkerOptions)
         }
     }
