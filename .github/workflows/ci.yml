@@ -61,7 +61,6 @@ jobs:
               with:
                   validate-wrappers: true
                   cache-overwrite-existing: true
-                  cache-read-only: ${{ github.ref != 'refs/pull/3735/merge' }}
                   gradle-home-cache-excludes: *linux-cache-excludes
 
             - name: Install Skiko native dependencies
@@ -113,7 +112,7 @@ jobs:
                   validate-wrappers: true
                   cache-overwrite-existing: true
                   # The emulator variants share Gradle dependencies. Only one needs to save them.
-                  cache-read-only: ${{ github.ref != 'refs/pull/3735/merge' || matrix.api-level != 31 }}
+                  cache-read-only: ${{ github.ref != 'refs/heads/main' || matrix.api-level != 31 }}
                   gradle-home-cache-excludes: *linux-cache-excludes
 
             - name: Enable KVM
