@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coil #3722 · Compose desktop benchmarks</title>
+<style>
+:root{color-scheme:light;--ink:#152c38;--muted:#516977;--rule:#d8e1e3;--teal:#007369;--rust:#ad4728;--paper:#f7f8f5}
+*{box-sizing:border-box}
+body{margin:0 auto;background:var(--paper);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1180px,94%);margin:40px auto 80px}
+header{border-top:4px solid var(--ink);padding:16px 0 12px}
+.eyebrow{color:var(--teal);font-size:12px;font-weight:700;letter-spacing:1.45px;text-transform:uppercase}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(32px,4vw,50px);letter-spacing:-.045em;line-height:1.1;margin:14px 0}
+.lede{font-size:19px;max-width:880px;letter-spacing:-.012em}
+a{color:var(--teal);text-decoration-thickness:1px;text-underline-offset:3px}
+.meta{display:flex;flex-wrap:wrap;gap:7px 22px;margin:16px 0 0;font-size:13px;color:var(--muted)}
+h2{font-size:23px;letter-spacing:-.025em;margin:30px 0 4px}
+h3{font-size:16px;letter-spacing:-.01em;margin:0 0 6px}
+.controls{display:flex;gap:6px;flex-wrap:wrap;margin-top:16px;margin-bottom:14px}
+button{border:1px solid #b9c8ca;color:var(--ink);border-radius:6px;padding:8px 13px;background:white;font:inherit;font-weight:500;cursor:pointer;font-size:14px}
+button:hover{background:#e5f3ef}
+button[aria-pressed=true]{color:white;background:var(--ink);border-color:var(--ink)}
+.box{overflow-x:auto;border:1px solid var(--rule);background:white;border-radius:10px}
+table{border-spacing:0;border-collapse:collapse;width:100%;white-space:nowrap;text-align:right;font-size:14px}
+td,th{padding:10px 12px;border-bottom:1px solid #e7eded}
+tr:last-child td{border-bottom:none}
+thead th{font-size:12px;letter-spacing:.015em;background:#edf1f1;color:var(--muted);font-weight:600}
+td:first-child,th:first-child{text-align:left;font-weight:550;padding-left:18px}
+td:last-child,th:last-child{padding-right:18px}
+tr.divider td{border-top:2px solid var(--rule)}
+.muted,.note,small{color:var(--muted);font-weight:400}
+.note{font-size:13px;margin:10px 0;max-width:940px}
+.up{color:var(--rust)}.down{color:var(--teal)}
+.plot{width:29%;padding:0 12px;min-width:200px}
+svg{display:block;width:100%;overflow:visible}
+th.plot{padding-top:4px;padding-bottom:4px}
+tbody tr:hover td{background:#f3f9f8}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 40px;margin-top:20px}
+section p{font-size:14px;max-width:80ch;color:#364f5c}
+.callout{padding:18px 20px;margin-top:20px;background:#e1f1ec;border-radius:8px}
+.callout p{max-width:98ch}
+details{margin:22px 0}
+summary{cursor:pointer;font-weight:600}
+#desc{min-height:22px}
+@media(max-width:760px){.grid{grid-template-columns:1fr}.lede{font-size:16px}main{margin-top:18px}td,th{padding:8px}.plot{min-width:150px}}
+@media print{.controls{display:none}body{background:white}main{width:100%;margin:0}td,th{font-size:10px;padding:5px}.plot{min-width:120px}.box{overflow:visible}h2{break-after:avoid}tr,section{break-inside:avoid}}
+</style></head>
+<body>
+<main>
+<header>
+<div class="eyebrow">Coil &nbsp; / &nbsp; JVM desktop &nbsp; / &nbsp; 17 Dec 2026</div>
+<h1>When does AsyncImage get faster?</h1>
+<p class="lede" id="lede"></p>
+<div class="meta"><span><a href="https://github.com/coil-kt/coil/pull/3722">PR #3722</a> &nbsp; c4279ecc1 → 7afddc1e3</span><span id="frames"></span><span>11 workloads</span><span>Apple M3 Max · JDK 21</span></div>
+</header>
+<h2>Change per frame</h2>
+<p>Negative changes mean less time or fewer bytes. Each line shows a paired 95% confidence interval.</p>
+<div id="buttons" class="controls" role="group" aria-label="Measurement"></div>
+<p id="desc" class="note" aria-live="polite"></p>
+<div class="box"><table id="chart"></table></div>
+<p class="note" id="legend"></p>
+<section class="callout"><h3>What the draw counter explains</h3>
+<p id="mechanism"></p></section>
+<h2>Work done per 80 frames</h2>
+<p class="note">Every measured cycle produced the same counts for its scenario and build. The row, cache hit and success slot counts matched across builds. The draw counter records executions of the image’s draw modifier.</p>
+<div class="box"><table id="counts"></table></div>
+<h2>How sensitive is the timing?</h2>
+<p class="note">Each cell shows the change in wall time. Compare the typical cycle with the mean across all frames, then check the order of the two builds and the second half of measurement.</p>
+<div class="box"><table id="checks"></table></div>
+<p class="note">The last three columns use the median of matched cycle ratios in each JVM pair, grouped by which build ran first or restricted to cycles 17–32 of measurement. All columns combine JVM pairs with a geometric mean.</p>
+<h2>What ran</h2>
+<div class="grid">
+<section><h3>LazyColumn scrolling</h3>
+<p>A 412 × 924 px viewport at density 1 shows keyed 80 dp rows with a 64 dp image and a text label. Each cycle scrolls forward 40 frames, then back 40. The default step is 24 dp. Fast scrolling moves two full rows per frame at 160 dp. Every scroll delta and position is checked. These are scripted inputs without gesture recognition or fling physics.</p></section>
+<section><h3>Recomposition and optional inputs</h3>
+<p>Plain scrolling leaves the label alone. The other lists read scroll state during row composition to fade the label near the top. By default, AsyncImage gets a stable placeholder and success callback. Three variants omit one or both. The painter case uses Image with rememberAsyncImagePainter. SubcomposeAsyncImage uses a success slot and callback.</p></section>
+<section><h3>Animated grid</h3>
+<p>Each of 60 cells has a 60 dp image on its own graphics layer and an animated blue bar. Reading the animation state during composition reruns the cells. The request-switching variant also changes 12 images each frame. In the draw-only control, the bar reads animation state inside drawBehind, so the cells skip recomposition.</p></section>
+<section><h3>Rendering and cache</h3>
+<p>An ImageComposeScene advances by 16,666,667 ns each frame and draws to a Skia raster surface. Snapshots are closed immediately. All 112 immutable 192 × 192 bitmaps are preloaded into a 32 MiB cache. Each request must hit memory. This measures offscreen work on the Mac. Window presentation, GPU compositing, vsync, decoding and network or disk loads are outside this test.</p></section>
+</div>
+<h2>Measurement and uncertainty</h2>
+<div class="grid">
+<section><h3>Build comparison</h3>
+<p>Both PR commits are included. The baseline is the common ancestor <a href="https://github.com/coil-kt/coil/commit/c4279ecc110ec90d48b26180780415aafded68d4">c4279ecc1</a>. The candidate is <a href="https://github.com/coil-kt/coil/commit/7afddc1e39337308dfdc88b45d5140bfa43a9065">7afddc1e3</a>. Only coil-compose and coil-compose-core differ among 53 runtime JARs. This isolates the PR from later changes on main, including the coroutines upgrade. The harness is byte-identical.</p></section>
+<section><h3>Paired processes</h3>
+<p id="design"></p></section>
+<section><h3>Warmup and validation</h3>
+<p>Each scene runs 12 initial frames, three validation cycles, 20 warmup cycles and 32 measured cycles. Four SHA-256 image digests per scene are compared during validation. Counters verify the singleton factory, cache source and matching work. Sampled hashes cannot establish equivalence for every frame.</p></section>
+<section><h3>Clocks and allocation</h3>
+<p>System.nanoTime measures each frame and each cycle, including input, layout, rendering and position checks. ThreadMXBean records CPU time and heap bytes on the render thread around a cycle. CPU includes native work on that thread. Other threads and native allocations are excluded. Allocation counts bytes allocated, independent of retention. Setup, IPC, hashing and logging occur outside measurement.</p></section>
+<section><h3>Paired estimates</h3>
+<p id="statistics"></p></section>
+<section><h3>Test machine</h3>
+<p>Apple M3 Max, 16 CPU cores, 64 GiB RAM, macOS 27.3 on AC power. Homebrew OpenJDK 21.0.13.1 arm64, headless, G1, fixed 1,536 MiB heap per process. Kotlin 2.5.0, Compose Multiplatform 1.13.0, Skiko 0.156.1, kotlinx.coroutines 1.10.2. Timing can vary with JIT compilation, system scheduling, clock rates and garbage collection.</p></section>
+</div></main>
+<script>
+const {summary:S}=__DATA__;
+const $=id=>document.getElementById(id), N=S[0].jvm_pairs, fmt=(x,d=1)=>x.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}), pct=x=>(Math.abs(x)<0.005?'0.00':(x>0?'+':'−')+fmt(Math.abs(x),2))+'%';
+const names={plain:'Plain scrolling',offset:'Fading labels',fast:'Fading labels · fast',bare:'No placeholder or callback',placeholder:'Placeholder only',callback:'Callback only',painter:'rememberAsyncImagePainter',sub:'SubcomposeAsyncImage',grid:'Animated grid',churn:'Grid · 12 swaps/frame',defer:'Grid · draw-only control'};
+const metrics={
+ typical_wall_us:['Typical cycle','µs','Median of the 32 cycle averages in each JVM. Each average includes all 80 frames of that cycle.'],
+ wall_us:['Mean time','µs','Average across every measured frame in each JVM, including pauses and scheduling delays.'],
+ cpu_us:['CPU time','µs','Mean CPU time per frame on the rendering thread, including work in Skia.'],
+ bytes:['Allocation','B','Mean JVM heap bytes allocated per frame on the rendering thread.'],
+ p50_us:['p50','µs','Median individual frame in each JVM, using the nearest rank.'],
+ p95_us:['p95','µs','95th percentile of 2,560 individual frames per JVM and scenario, using the nearest rank.'],
+ p99_us:['p99','µs','99th percentile of 2,560 individual frames per JVM and scenario, using the nearest rank.']
+};
+const fade=S[1],plain=S[0],grid=S[8];
+$('lede').textContent='With fading labels, scrolling took '+fmt(-fade.typical_wall_us_pct)+'% less time per frame in a typical cycle and allocated '+fmt(-fade.bytes_pct)+'% fewer bytes. Plain scrolling changed by '+pct(plain.typical_wall_us_pct)+'. The animated grid allocated '+fmt(-grid.bytes_pct)+'% fewer bytes.';
+$('frames').textContent=fmt(2*S.length*N*2560,0)+' measured frames · '+N+' JVM pairs';
+$('mechanism').textContent='With fading labels, the 64 dp image draw modifier ran '+fmt(fade.draws_base,0)+' times per cycle before the PR and '+fade.draws_pr+' times after. Cache hits stayed at '+fade.hits_pr+'. The PR lets Compose reuse the transform and callback lambdas when their inputs stay the same. That avoids modifier updates that invalidate drawing. Plain scrolling already recorded just '+plain.draws_base+' image draws per cycle. These counters measure draw code execution, separate from request starts or GPU activity.';
+$('design').textContent='Each of '+N+' fresh JVM pairs runs all 11 cases in the same order on both builds. Only one process advances at a time. The starting build alternates in an ABBA or BAAB pattern, 16 starts each per scenario. The full schedule balances workload position and preceding workload across pairs. Each scenario contributes '+fmt(N*2560,0)+' timed frames per build.';
+$('statistics').textContent='Levels are geometric means of the per-JVM statistic. Change is 100 × (PR / base − 1). Two-sided 95% Student t intervals use the '+N+' paired log ratios with '+(N-1)+' degrees of freedom. Frames within a process are correlated. Intervals assume approximately independent, normally distributed pair effects on the log scale. They are descriptive, without a correction for multiple comparisons. No timing outliers were removed.';
+const head=cols=>'<thead><tr>'+cols.map(c=>'<th>'+c+'</th>').join('')+'</tr></thead>';
+const rows=fn=>'<tbody>'+S.map((r,i)=>'<tr class="'+([3,6,8].includes(i)?'divider':'')+'"><td>'+names[r.scenario]+'</td>'+fn(r)+'</tr>').join('')+'</tbody>';
+const cells=arr=>arr.map(c=>'<td>'+c+'</td>').join('');
+$('counts').innerHTML=head(['Workload','Rows / cells','Cache hits','Success slots','Base draws','PR draws','Change'])+rows(r=>cells([r.rows_pr,r.hits_pr,r.slots_pr,r.draws_base,r.draws_pr].map(x=>fmt(x,0)).concat(r.draws_base?pct((r.draws_pr/r.draws_base-1)*100):'—')));
+$('checks').innerHTML=head(['Workload','Typical','Mean','Base first','PR first','Second half'])+rows(r=>cells(['typical_wall_us','wall_us','main_first','changed_first','late'].map(m=>pct(r[m+'_pct']))));
+function display(m){
+ const [label,unit,desc]=metrics[m], get=(r,key)=>r[m+'_'+key];
+ for(const b of $('buttons').children)b.setAttribute('aria-pressed',String(b.dataset.metric===m));
+ $('desc').textContent=desc;
+ const low=Math.min(-5,5*Math.floor(Math.min(...S.map(r=>get(r,'lo')))/5)),high=Math.max(5,5*Math.ceil(Math.max(...S.map(r=>get(r,'hi')))/5));
+ const x=y=>6+258*(y-low)/(high-low);
+ const axis='<svg viewBox="0 0 270 22" aria-hidden="true">'+[low,0,high].map((v,i)=>'<text y="16" x="'+x(v)+'" text-anchor="'+['start','middle','end'][i]+'" font-size="11" fill="#506876">'+v+'%</text>').join('')+'</svg>';
+ $('chart').innerHTML=head(['Workload','Base ('+unit+')','PR ('+unit+')','Change',axis,'95% interval','PR lower']).replace('<th><svg','<th class="plot"><svg')+rows(r=>{
+    const lo=get(r,'lo'),hi=get(r,'hi'),p=get(r,'pct'),cls=hi<0?'down':lo>0?'up':'muted';
+    const plot='<svg viewBox="0 0 270 32" aria-hidden="true"><path d="M'+x(0)+' 0v32" stroke="#95a9af" stroke-dasharray="3 2"/><path d="M'+x(lo)+' 16H'+x(hi)+'" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle cx="'+x(p)+'" cy="16" r="4.5" fill="currentColor"/></svg>';
+    return cells(['base','pr'].map(v=>fmt(get(r,v),unit==='B'?0:1)))+'<td class="'+cls+'"><b>'+pct(p)+'</b></td><td class="plot '+cls+'">'+plot+'</td>'+cells([pct(lo)+' to '+pct(hi),get(r,'wins')+' / '+N]);
+ });
+ $('legend').textContent='Dots show the change in the geometric mean across JVM pairs. Gray intervals include zero. “PR lower” counts pairs with a lower value on the PR. Values are rounded after computing the changes.';
+}
+for(const [key,[title]] of Object.entries(metrics)){
+ const b=document.createElement('button');b.type='button';b.dataset.metric=key;b.textContent=title;b.onclick=()=>display(key);$('buttons').appendChild(b)
+}
+display('typical_wall_us');
+</script></body></html>

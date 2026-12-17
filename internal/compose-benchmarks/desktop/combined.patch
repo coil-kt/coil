@@ -1,0 +1,372 @@
+diff --git a/coil-compose-core/src/androidDeviceTest/kotlin/coil3/compose/AsyncImageTest.kt b/coil-compose-core/src/androidDeviceTest/kotlin/coil3/compose/AsyncImageTest.kt
+index 5ea07f496..1d0818b1e 100644
+--- a/coil-compose-core/src/androidDeviceTest/kotlin/coil3/compose/AsyncImageTest.kt
++++ b/coil-compose-core/src/androidDeviceTest/kotlin/coil3/compose/AsyncImageTest.kt
+@@ -22,11 +22,15 @@ import androidx.compose.foundation.text.BasicText
+ import androidx.compose.foundation.verticalScroll
+ import androidx.compose.runtime.collectAsState
+ import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableIntStateOf
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.clip
++import androidx.compose.ui.draw.drawWithContent
+ import androidx.compose.ui.graphics.Brush
+ import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.graphicsLayer
+ import androidx.compose.ui.graphics.painter.BrushPainter
++import androidx.compose.ui.graphics.painter.ColorPainter
+ import androidx.compose.ui.layout.ContentScale
+ import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.platform.testTag
+@@ -41,6 +45,7 @@ import androidx.compose.ui.unit.dp
+ import androidx.core.graphics.drawable.toDrawable
+ import coil3.Bitmap
+ import coil3.BitmapImage
++import coil3.ColorImage
+ import coil3.Extras
+ import coil3.ImageLoader
+ import coil3.asImage
+@@ -937,6 +942,67 @@ class AsyncImageTest {
+             .assertIsSimilarTo(R.drawable.sample)
+     }
+ 
++    @Test
++    fun unchangedPlaceholderAndCallbackDoNotRedraw() {
++        val requests = List(2) { index ->
++            val key = "image$index"
++            imageLoader.memoryCache!![MemoryCache.Key(key)] = MemoryCache.Value(ColorImage())
++            ImageRequest.Builder(context)
++                .data(key)
++                .memoryCacheKey(key)
++                .memoryCachePolicy(CachePolicy.ENABLED)
++                .build()
++        }
++        val placeholder = ColorPainter(Color.Gray)
++        var draws = 0
++        val modifier = Modifier
++            .size(48.dp)
++            .graphicsLayer()
++            .drawWithContent {
++                draws++
++                drawContent()
++            }
++        val successes = mutableListOf<Int>()
++        val imageIndex = mutableIntStateOf(0)
++        val unrelatedState = mutableIntStateOf(0)
++        var observedValue = -1
++
++        composeTestRule.setContent {
++            observedValue = unrelatedState.intValue
++            val index = imageIndex.intValue
++            AsyncImage(
++                model = requests[index],
++                contentDescription = null,
++                imageLoader = imageLoader,
++                modifier = modifier,
++                placeholder = placeholder,
++                onSuccess = { successes += index },
++            )
++        }
++
++        waitForRequestComplete()
++
++        val initialDraws = composeTestRule.runOnIdle {
++            assertTrue(draws > 0)
++            assertEquals(listOf(0), successes)
++            unrelatedState.intValue = 1
++            draws
++        }
++
++        composeTestRule.runOnIdle {
++            assertEquals(1, observedValue)
++            assertEquals(initialDraws, draws)
++            imageIndex.intValue = 1
++        }
++
++        waitForRequestComplete(finishedRequests = 2)
++
++        composeTestRule.runOnIdle {
++            assertTrue(draws > initialDraws)
++            assertEquals(listOf(0, 1), successes)
++        }
++    }
++
+     @Test
+     fun recomposesOnlyWhenFlowEmits_before() {
+         val key = Extras.Key(0)
+diff --git a/coil-compose-core/src/commonMain/kotlin/coil3/compose/AsyncImagePainter.kt b/coil-compose-core/src/commonMain/kotlin/coil3/compose/AsyncImagePainter.kt
+index f886cd3aa..fc449e7ae 100644
+--- a/coil-compose-core/src/commonMain/kotlin/coil3/compose/AsyncImagePainter.kt
++++ b/coil-compose-core/src/commonMain/kotlin/coil3/compose/AsyncImagePainter.kt
+@@ -1,7 +1,6 @@
+ package coil3.compose
+ 
+ import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.NonRestartableComposable
+ import androidx.compose.runtime.RememberObserver
+ import androidx.compose.runtime.Stable
+ import androidx.compose.runtime.getValue
+@@ -70,7 +69,6 @@ import kotlinx.coroutines.flow.asStateFlow
+  *  destination.
+  */
+ @Composable
+-@NonRestartableComposable
+ fun rememberAsyncImagePainter(
+     model: Any?,
+     imageLoader: ImageLoader,
+@@ -108,7 +106,6 @@ fun rememberAsyncImagePainter(
+  *  destination.
+  */
+ @Composable
+-@NonRestartableComposable
+ fun rememberAsyncImagePainter(
+     model: Any?,
+     imageLoader: ImageLoader,
+diff --git a/coil-compose-core/src/commonMain/kotlin/coil3/compose/SubcomposeAsyncImage.kt b/coil-compose-core/src/commonMain/kotlin/coil3/compose/SubcomposeAsyncImage.kt
+index 16fa180a5..daad6c2d6 100644
+--- a/coil-compose-core/src/commonMain/kotlin/coil3/compose/SubcomposeAsyncImage.kt
++++ b/coil-compose-core/src/commonMain/kotlin/coil3/compose/SubcomposeAsyncImage.kt
+@@ -295,15 +295,15 @@ private fun contentOf(
+     error: @Composable (SubcomposeAsyncImageScope.(State.Error) -> Unit)?,
+ ): @Composable SubcomposeAsyncImageScope.() -> Unit {
+     return if (loading != null || success != null || error != null) {
+-        {
+-            var draw = true
++        // Do not refactor this. It's written carefully to optimize Compose's generated code.
++        content@{
+             when (val state = painter.state.collectAsState().value) {
+-                is State.Loading -> if (loading != null) loading(state).also { draw = false }
+-                is State.Success -> if (success != null) success(state).also { draw = false }
+-                is State.Error -> if (error != null) error(state).also { draw = false }
++                is State.Loading -> if (loading != null) return@content loading(state)
++                is State.Success -> if (success != null) return@content success(state)
++                is State.Error -> if (error != null) return@content error(state)
+                 is State.Empty -> {} // Skipped if rendering on the main thread.
+             }
+-            if (draw) SubcomposeAsyncImageContent()
++            SubcomposeAsyncImageContent()
+         }
+     } else {
+         { SubcomposeAsyncImageContent() }
+diff --git a/coil-compose-core/src/commonMain/kotlin/coil3/compose/internal/ForwardingCoroutineContext.kt b/coil-compose-core/src/commonMain/kotlin/coil3/compose/internal/ForwardingCoroutineContext.kt
+index 1e8fc6417..5b8eb65c8 100644
+--- a/coil-compose-core/src/commonMain/kotlin/coil3/compose/internal/ForwardingCoroutineContext.kt
++++ b/coil-compose-core/src/commonMain/kotlin/coil3/compose/internal/ForwardingCoroutineContext.kt
+@@ -16,12 +16,12 @@ internal abstract class ForwardingCoroutineContext(
+ 
+     override fun minusKey(key: CoroutineContext.Key<*>): CoroutineContext {
+         val new = delegate.minusKey(key)
+-        return newContext(this, new)
++        return if (new === delegate) this else newContext(this, new)
+     }
+ 
+     override operator fun plus(context: CoroutineContext): CoroutineContext {
+         val new = delegate + context
+-        return newContext(this, new)
++        return if (new === delegate) this else newContext(this, new)
+     }
+ 
+     override fun equals(other: Any?): Boolean {
+diff --git a/coil-compose-core/src/commonMain/kotlin/coil3/compose/internal/utils.kt b/coil-compose-core/src/commonMain/kotlin/coil3/compose/internal/utils.kt
+index 051b1ff08..c83defa92 100644
+--- a/coil-compose-core/src/commonMain/kotlin/coil3/compose/internal/utils.kt
++++ b/coil-compose-core/src/commonMain/kotlin/coil3/compose/internal/utils.kt
+@@ -3,7 +3,6 @@
+ package coil3.compose.internal
+ 
+ import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.NonRestartableComposable
+ import androidx.compose.runtime.ReadOnlyComposable
+ import androidx.compose.runtime.Stable
+ import androidx.compose.runtime.remember
+@@ -41,48 +40,48 @@ import kotlinx.coroutines.CoroutineDispatcher
+ 
+ /** Create an [ImageRequest] from the [model]. */
+ @Composable
+-@NonRestartableComposable
+ internal fun requestOf(model: Any?): ImageRequest {
++    // Do not refactor this. It's written carefully to optimize Compose's generated code.
+     if (model is ImageRequest) {
+         return model
+-    } else {
+-        val context = LocalPlatformContext.current
+-        return remember(context, model) {
+-            ImageRequest.Builder(context)
+-                .data(model)
+-                .build()
+-        }
++    }
++
++    val context = LocalPlatformContext.current
++    return remember(context, model) {
++        ImageRequest.Builder(context)
++            .data(model)
++            .build()
+     }
+ }
+ 
+ /** Create an [ImageRequest] with a not-null [SizeResolver] from the [model]. */
+ @Composable
+-@NonRestartableComposable
+ internal fun requestOfWithSizeResolver(
+     model: Any?,
+     contentScale: ContentScale,
+ ): ImageRequest {
++    // Do not refactor this. It's written carefully to optimize Compose's generated code.
++    if (model is ImageRequest && model.defined.sizeResolver != null) {
++        return model
++    }
++
+     if (model is ImageRequest) {
+-        if (model.defined.sizeResolver != null) {
+-            return model
+-        } else {
+-            val sizeResolver = rememberSizeResolver(contentScale)
+-            return remember(model, sizeResolver) {
+-                model.newBuilder()
+-                    .size(sizeResolver)
+-                    .build()
+-            }
+-        }
+-    } else {
+-        val context = LocalPlatformContext.current
+         val sizeResolver = rememberSizeResolver(contentScale)
+-        return remember(context, model, sizeResolver) {
+-            ImageRequest.Builder(context)
+-                .data(model)
++        return remember(model, sizeResolver) {
++            model.newBuilder()
+                 .size(sizeResolver)
+                 .build()
+         }
+     }
++
++    val context = LocalPlatformContext.current
++    val sizeResolver = rememberSizeResolver(contentScale)
++    return remember(context, model, sizeResolver) {
++        ImageRequest.Builder(context)
++            .data(model)
++            .size(sizeResolver)
++            .build()
++    }
+ }
+ 
+ @Composable
+@@ -97,7 +96,7 @@ private fun rememberSizeResolver(contentScale: ContentScale): SizeResolver {
+     }
+ }
+ 
+-@Stable
++@Composable
+ internal fun transformOf(
+     placeholder: Painter?,
+     error: Painter?,
+@@ -122,7 +121,7 @@ internal fun transformOf(
+     }
+ }
+ 
+-@Stable
++@Composable
+ internal fun onStateOf(
+     onLoading: ((State.Loading) -> Unit)?,
+     onSuccess: ((State.Success) -> Unit)?,
+@@ -143,7 +142,6 @@ internal fun onStateOf(
+ }
+ 
+ @Composable
+-@NonRestartableComposable
+ @ReadOnlyComposable
+ internal inline fun AsyncImageState(
+     model: Any?,
+@@ -225,11 +223,9 @@ internal val CoroutineContext.dispatcher: CoroutineDispatcher?
+ @ReadOnlyComposable
+ @Composable
+ internal fun previewHandler(): AsyncImagePreviewHandler? {
+-    return if (LocalInspectionMode.current) {
+-        LocalAsyncImagePreviewHandler.current
+-    } else {
+-        null
+-    }
++    // Do not refactor this. It's written carefully to optimize Compose's generated code.
++    if (!LocalInspectionMode.current) return null
++    return LocalAsyncImagePreviewHandler.current
+ }
+ 
+ internal val UseMinConstraintsMeasurePolicy = MeasurePolicy { _, constraints ->
+diff --git a/coil-compose-core/src/commonTest/kotlin/coil3/compose/internal/DeferredDispatchTest.kt b/coil-compose-core/src/commonTest/kotlin/coil3/compose/internal/DeferredDispatchTest.kt
+index 9a8fab016..9aca16b53 100644
+--- a/coil-compose-core/src/commonTest/kotlin/coil3/compose/internal/DeferredDispatchTest.kt
++++ b/coil-compose-core/src/commonTest/kotlin/coil3/compose/internal/DeferredDispatchTest.kt
+@@ -19,6 +19,7 @@ import kotlin.coroutines.EmptyCoroutineContext
+ import kotlin.test.Test
+ import kotlin.test.assertEquals
+ import kotlin.test.assertIs
++import kotlin.test.assertSame
+ import kotlin.time.Duration.Companion.milliseconds
+ import kotlinx.atomicfu.atomic
+ import kotlinx.coroutines.CompletableDeferred
+@@ -34,6 +35,16 @@ import okio.Buffer
+ class DeferredDispatchTest : RobolectricTest() {
+     private val testDispatcher = TestCoroutineDispatcher()
+ 
++    @Test
++    fun `reuses the context for no-op changes`() = runTest {
++        val missingKey = object : CoroutineContext.Key<CoroutineContext.Element> {}
++        launchWithDeferredDispatch {
++            val context = coroutineContext
++            assertSame(context, context + EmptyCoroutineContext)
++            assertSame(context, context.minusKey(missingKey))
++        }.join()
++    }
++
+     @Test
+     fun `does not dispatch if dispatcher does not change`() = runTest {
+         withContext(testDispatcher) {
+diff --git a/coil-compose/src/commonMain/kotlin/coil3/compose/SingletonAsyncImagePainter.kt b/coil-compose/src/commonMain/kotlin/coil3/compose/SingletonAsyncImagePainter.kt
+index 104f8a516..778b69f6c 100644
+--- a/coil-compose/src/commonMain/kotlin/coil3/compose/SingletonAsyncImagePainter.kt
++++ b/coil-compose/src/commonMain/kotlin/coil3/compose/SingletonAsyncImagePainter.kt
+@@ -2,7 +2,6 @@ package coil3.compose
+ 
+ import androidx.compose.foundation.Image
+ import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.NonRestartableComposable
+ import androidx.compose.ui.graphics.FilterQuality
+ import androidx.compose.ui.graphics.drawscope.DrawScope.Companion.DefaultFilterQuality
+ import androidx.compose.ui.graphics.painter.Painter
+@@ -32,7 +31,6 @@ import coil3.request.ImageRequest
+  *  destination.
+  */
+ @Composable
+-@NonRestartableComposable
+ fun rememberAsyncImagePainter(
+     model: Any?,
+     placeholder: Painter? = null,
+@@ -73,7 +71,6 @@ fun rememberAsyncImagePainter(
+  *  destination.
+  */
+ @Composable
+-@NonRestartableComposable
+ fun rememberAsyncImagePainter(
+     model: Any?,
+     transform: (State) -> State = DefaultTransform,
+diff --git a/coil-compose/src/commonMain/kotlin/coil3/compose/singletonImageLoaders.kt b/coil-compose/src/commonMain/kotlin/coil3/compose/singletonImageLoaders.kt
+index 3fe290c32..d3d24897d 100644
+--- a/coil-compose/src/commonMain/kotlin/coil3/compose/singletonImageLoaders.kt
++++ b/coil-compose/src/commonMain/kotlin/coil3/compose/singletonImageLoaders.kt
+@@ -1,6 +1,7 @@
+ package coil3.compose
+ 
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.NonRestartableComposable
+ import androidx.compose.runtime.ReadOnlyComposable
+ import coil3.ImageLoader
+ import coil3.PlatformContext
+@@ -10,6 +11,7 @@ import coil3.SingletonImageLoader
+  * Alias for [SingletonImageLoader.setSafe] that's optimized for calling from Compose.
+  */
+ @Composable
++@NonRestartableComposable
+ @ReadOnlyComposable
+ fun setSingletonImageLoaderFactory(factory: (context: PlatformContext) -> ImageLoader) {
+     // This can't be invoked inside a LaunchedEffect as it needs to run immediately before

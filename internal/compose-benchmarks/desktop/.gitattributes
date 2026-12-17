@@ -1,0 +1,3 @@
+# Preserve the raw JVM output and Git patch context lines.
+matched/*.log whitespace=-blank-at-eol
+combined.patch whitespace=-blank-at-eol
