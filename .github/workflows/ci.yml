@@ -29,6 +29,10 @@ jobs:
               with:
                   validate-wrappers: true
                   cache-overwrite-existing: true
+                  cache-read-only: true
+                  gradle-home-cache-excludes: &linux-cache-excludes |
+                      caches/*/transforms
+                      caches/transforms-*
 
             - name: Check style
               run: ./gradlew spotlessCheck
@@ -57,6 +61,7 @@ jobs:
               with:
                   validate-wrappers: true
                   cache-overwrite-existing: true
+                  gradle-home-cache-excludes: *linux-cache-excludes
 
             - name: Install Skiko native dependencies
               run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libfontconfig1-dev libgl-dev
@@ -106,6 +111,9 @@ jobs:
               with:
                   validate-wrappers: true
                   cache-overwrite-existing: true
+                  # The emulator variants share Gradle dependencies. Only one needs to save them.
+                  cache-read-only: ${{ github.ref != 'refs/heads/main' || matrix.api-level != 31 }}
+                  gradle-home-cache-excludes: *linux-cache-excludes
 
             - name: Enable KVM
               run: |
@@ -138,6 +146,8 @@ jobs:
               with:
                   validate-wrappers: true
                   cache-overwrite-existing: true
+                  cache-read-only: true
+                  gradle-home-cache-excludes: *linux-cache-excludes
 
             - name: Build Compose and View samples
               # Place resource restrictions on this task so it doesn't crash.
@@ -216,6 +226,7 @@ jobs:
                   validate-wrappers: true
                   cache-overwrite-existing: true
                   cache-read-only: true
+                  gradle-home-cache-excludes: *linux-cache-excludes
             - uses: actions/setup-python@v7
               with:
                   python-version: '3.x'
