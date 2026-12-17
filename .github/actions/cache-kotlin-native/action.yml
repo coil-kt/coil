@@ -1,5 +1,5 @@
 name: Cache Kotlin native dependencies
-description: Reuse compiled Kotlin/Native dependencies across macOS builds.
+description: Reuse compiled Kotlin native dependencies across macOS builds.
 
 runs:
     using: composite
