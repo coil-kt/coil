@@ -61,7 +61,12 @@ private fun Project.configureKotlinMultiplatform() {
 private fun Project.configureSkikoLinuxRuntime() {
     if (HostManager.host != KonanTarget.LINUX_X64) return
 
-    // Skiko 0.152 requires these system libraries, but its klib does not declare linker options.
+    // Skiko needs newer C and C++ runtimes than Kotlin/Native's Linux sysroot provides.
+    val runtimes = listOf("libstdc++.so.6", "libc.so.6").map { library ->
+        providers.exec {
+            commandLine("cc", "-print-file-name=$library")
+        }.standardOutput.asText.map { it.trim() }
+    }
     val linkerOptions = providers.exec {
         commandLine("pkg-config", "--libs", "fontconfig", "gl")
         // Kotlin/Native uses its own sysroot, so include the host's system library directories.
@@ -71,6 +76,10 @@ private fun Project.configureSkikoLinuxRuntime() {
     }
     tasks.withType<KotlinNativeLink>().configureEach {
         if (binary.target.konanTarget == KonanTarget.LINUX_X64) {
+            for (runtime in runtimes) {
+                toolOptions.freeCompilerArgs.add("-linker-option")
+                toolOptions.freeCompilerArgs.add(runtime)
+            }
             toolOptions.freeCompilerArgs.addAll(linkerOptions)
         }
     }
