@@ -80,37 +80,12 @@ jobs:
                   validate-wrappers: true
                   cache-overwrite-existing: true
 
-            - &xcode-version
-              name: Get Xcode build version
-              id: xcode
-              run: echo "build=$(xcodebuild -version | awk '/Build version/ {print $3}')" >> "$GITHUB_OUTPUT"
-
-            - &restore-native-cache
-              name: Restore Kotlin/Native compiler caches
-              id: konan
-              uses: actions/cache/restore@v6
+            - name: Cache Kotlin native dependencies
+              uses: ./.github/actions/cache-kotlin-native
               continue-on-error: true
-              with:
-                  key: konan-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('gradle/libs.versions.toml') }}
-                  # Skip the compiler distribution and its prebuilt iOS and macOS system caches.
-                  path: &native-cache-paths |
-                      ~/.konan/kotlin-native-prebuilt-*/klib/cache/*-gSTATIC*-user-*
-                      ~/.konan/kotlin-native-prebuilt-*/klib/cache/*-gSTATIC-stdlib_cache*-system
-                      ~/.konan/kotlin-native-prebuilt-*/klib/cache/tvos_simulator_arm64-gSTATIC-system
 
             - name: Unit tests
               run: ./gradlew iosSimulatorArm64Test tvosSimulatorArm64Test macosArm64Test
-
-            - &save-native-cache
-              name: Save Kotlin/Native compiler caches
-              if: >-
-                  (github.ref == 'refs/heads/main' || github.event.pull_request.head.repo.full_name == github.repository) &&
-                  steps.konan.outputs.cache-hit != 'true' && steps.konan.outputs.cache-primary-key != ''
-              uses: actions/cache/save@v6
-              continue-on-error: true
-              with:
-                  key: ${{ steps.konan.outputs.cache-primary-key }}
-                  path: *native-cache-paths
 
     instrumentation-tests:
         name: Instrumentation tests
@@ -186,13 +161,12 @@ jobs:
                   validate-wrappers: true
                   cache-overwrite-existing: true
 
-            - *xcode-version
-            - *restore-native-cache
+            - name: Cache Kotlin native dependencies
+              uses: ./.github/actions/cache-kotlin-native
+              continue-on-error: true
 
             - name: Build iOS sample
               run: xcodebuild -project samples/compose/iosApp/iosApp.xcodeproj -scheme iosApp -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
-
-            - *save-native-cache
 
     deploy-snapshot:
         name: Deploy snapshot

@@ -1,0 +1,37 @@
+name: Cache Kotlin native dependencies
+description: Reuse compiled Kotlin/Native dependencies across macOS builds.
+
+runs:
+    using: composite
+    steps:
+        - name: Configure Kotlin/Native cache
+          id: config
+          shell: bash
+          env:
+              JOB: ${{ github.job }}
+              CATALOG_HASH: ${{ hashFiles('gradle/libs.versions.toml') }}
+              CAN_SAVE: >-
+                  ${{ github.ref == 'refs/heads/main' ||
+                      github.event.pull_request.head.repo.full_name == github.repository }}
+          run: |
+              xcode=$(xcodebuild -version | awk '/Build version/ {print $3}')
+              # Kotlin versions can change the distribution name and layout under klib/cache.
+              {
+                  echo 'path=~/.konan/**/klib/cache'
+                  echo "key=konan-v2-$RUNNER_OS-$RUNNER_ARCH-$JOB-$xcode-$CATALOG_HASH"
+                  echo "can-save=$CAN_SAVE"
+              } >> "$GITHUB_OUTPUT"
+
+        - name: Restore and save Kotlin/Native caches
+          if: steps.config.outputs.can-save == 'true'
+          uses: actions/cache@v6
+          with:
+              key: ${{ steps.config.outputs.key }}
+              path: ${{ steps.config.outputs.path }}
+
+        - name: Restore Kotlin/Native caches
+          if: steps.config.outputs.can-save != 'true'
+          uses: actions/cache/restore@v6
+          with:
+              key: ${{ steps.config.outputs.key }}
+              path: ${{ steps.config.outputs.path }}
