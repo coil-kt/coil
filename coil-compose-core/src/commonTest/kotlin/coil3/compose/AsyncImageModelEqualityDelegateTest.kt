@@ -5,11 +5,28 @@ import coil3.request.crossfade
 import coil3.test.utils.RobolectricTest
 import coil3.test.utils.context
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class AsyncImageModelEqualityDelegateTest : RobolectricTest() {
     private val equalityDelegate = AsyncImageModelEqualityDelegate.Default
+
+    @Test
+    fun sameModelSkipsEquals() {
+        var comparisons = 0
+        val model = object {
+            override fun equals(other: Any?): Boolean {
+                comparisons++
+                return this === other
+            }
+
+            override fun hashCode() = 0
+        }
+
+        assertTrue { equalityDelegate.equals(model, model) }
+        assertEquals(0, comparisons)
+    }
 
     @Test
     fun string_Equals() {
