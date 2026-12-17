@@ -67,12 +67,14 @@ val jsWasmTestService = gradle.sharedServices.registerIfAbsent(
     }
 }
 
-val isXcode272 = providers.exec {
+val needsLocalStdlibCache = providers.exec {
     commandLine("/usr/bin/xcodebuild", "-version")
     isIgnoreExitValue = true
 }.standardOutput.asText.map { output ->
-    val version = output.substringBefore('\n').removePrefix("Xcode ")
-    version == "27.2" || version.startsWith("27.2.")
+    val version = output.substringBefore('\n').removePrefix("Xcode ").split('.')
+    val major = version[0].toIntOrNull() ?: return@map false
+    val minor = version.getOrNull(1)?.toIntOrNull() ?: 0
+    major > 27 || (major == 27 && minor >= 2)
 }
 
 allprojects {
@@ -113,8 +115,8 @@ allprojects {
                 if (!konanTarget.family.isAppleFamily) return@configureEach
 
                 binaries.configureEach {
-                    if (debuggable && isXcode272.get()) {
-                        // Use a locally built cache to avoid Xcode 27.2 dSYM warnings.
+                    if (debuggable && needsLocalStdlibCache.get()) {
+                        // Use a locally built cache to avoid dSYM warnings on Xcode 27.2 and newer.
                         // https://youtrack.jetbrains.com/issue/KT-90461
                         binaryOption("perFileCacheForStdlib", "false")
                     }
