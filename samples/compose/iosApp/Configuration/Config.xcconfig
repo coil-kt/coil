@@ -1,3 +1,6 @@
 TEAM_ID=
 BUNDLE_ID=sample.compose.CoilSample
 APP_NAME=CoilSample
+
+// The sample doesn't use App Intents.
+LM_SKIP_METADATA_EXTRACTION=YES
