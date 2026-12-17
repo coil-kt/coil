@@ -19,6 +19,7 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertSame
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CompletableDeferred
@@ -33,6 +34,16 @@ import okio.Buffer
 
 class DeferredDispatchTest : RobolectricTest() {
     private val testDispatcher = TestCoroutineDispatcher()
+
+    @Test
+    fun `reuses the context for no-op changes`() = runTest {
+        val missingKey = object : CoroutineContext.Key<CoroutineContext.Element> {}
+        launchWithDeferredDispatch {
+            val context = coroutineContext
+            assertSame(context, context + EmptyCoroutineContext)
+            assertSame(context, context.minusKey(missingKey))
+        }.join()
+    }
 
     @Test
     fun `does not dispatch if dispatcher does not change`() = runTest {
