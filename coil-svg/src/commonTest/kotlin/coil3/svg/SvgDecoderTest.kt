@@ -3,6 +3,7 @@ package coil3.svg
 import coil3.decode.DecodeUtils
 import coil3.util.ServiceLoaderComponentRegistry
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import okio.Buffer
 
@@ -23,6 +24,23 @@ class SvgDecoderTest {
         val buffer = Buffer().apply { writeUtf8(text) }
 
         assertTrue(DecodeUtils.isSvg(buffer))
+    }
+
+    /** Regression test: https://github.com/coil-kt/coil/issues/3731 */
+    @Test
+    fun isSvg_leadingWhitespaceOrByteOrderMark() {
+        val prefixes = listOf(
+            " \t\r\n",
+            "\uFEFF",
+            "\uFEFF \t\r\n",
+            "\uFEFF<?xml version=\"1.0\"?>\n",
+        )
+        for (prefix in prefixes) {
+            val svg = "$prefix<svg xmlns=\"http://www.w3.org/2000/svg\"/>"
+            val buffer = Buffer().writeUtf8(svg)
+            assertTrue(DecodeUtils.isSvg(buffer))
+            assertEquals(svg, buffer.readUtf8())
+        }
     }
 
     @Test
