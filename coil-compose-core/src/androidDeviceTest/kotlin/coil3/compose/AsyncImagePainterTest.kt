@@ -61,12 +61,15 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
@@ -359,6 +362,33 @@ class AsyncImagePainterTest {
             .assertIsDisplayed()
             .captureToImage()
             .assertIsSimilarTo(R.drawable.blue_rectangle)
+    }
+
+    @Test
+    fun switchData_loadCompletesDuringRecomposition() {
+        val dispatcher = StandardTestDispatcher()
+        val blueRequest = ImageRequest.Builder(composeTestRule.activity)
+            .data("https://example.com/blue")
+            .coroutineContext(dispatcher)
+            .build()
+        var model by mutableStateOf<Any>("https://example.com/red")
+        lateinit var painter: AsyncImagePainter
+
+        composeTestRule.setContent {
+            painter = rememberAsyncImagePainter(model, imageLoader)
+            if (model == blueRequest) {
+                // Finish decoding on a worker before Compose applies the new loading state.
+                runBlocking(Dispatchers.Default) { dispatcher.scheduler.runCurrent() }
+            }
+        }
+
+        waitForRequestComplete(finishedRequests = 1)
+        assertIs<State.Success>(painter.state.value)
+
+        model = blueRequest
+        waitForRequestComplete(finishedRequests = 2)
+        val state = assertIs<State.Success>(painter.state.value)
+        assertEquals(blueRequest.data, state.result.request.data)
     }
 
     @Test
