@@ -356,6 +356,13 @@ internal abstract class AbstractContentPainterNode(
         }
     }
 
+    /** Returns true if this [ContentScale] expands the painter to fill the destination bounds. */
+    private val ContentScale.fillsBounds: Boolean
+        get() = this == ContentScale.Crop ||
+            this == ContentScale.FillBounds ||
+            this == ContentScale.FillWidth ||
+            this == ContentScale.FillHeight
+
     private fun calculateScaledSize(dstSize: Size): Size {
         if (dstSize.isEmpty()) {
             return Size.Zero
@@ -401,6 +408,45 @@ internal abstract class AbstractContentPainterNode(
                 return constraints.copy(
                     minWidth = constraints.maxWidth,
                     minHeight = constraints.maxHeight,
+                )
+            }
+        }
+
+        // Changed from `PainterModifier`:
+        // If exactly one dimension is fixed (measurement) or bounded while the other is
+        // unbounded (intrinsic measurement), derive the other dimension from the painter's
+        // aspect ratio instead of consuming the max constraint. Otherwise, the painter can
+        // report an intrinsic size that is inconsistent with its measured size and scales
+        // like ContentScale.Crop expand to fill space that is intended for sibling content
+        // (e.g. in a Row with height(IntrinsicSize.Max)).
+        // See https://github.com/coil-kt/coil/issues/3260.
+        val widthDriven = hasFixedWidth || (constraints.hasBoundedWidth && !constraints.hasBoundedHeight)
+        val heightDriven = hasFixedHeight || (constraints.hasBoundedHeight && !constraints.hasBoundedWidth)
+        if (widthDriven != heightDriven && contentScale.fillsBounds) {
+            val (srcWidth, srcHeight) = intrinsicSize
+            if (srcWidth.isFinite() && srcHeight.isFinite() && srcWidth > 0f && srcHeight > 0f) {
+                var dstWidth = constraints.maxWidth.toFloat()
+                var dstHeight = constraints.maxHeight.toFloat()
+                if (widthDriven) {
+                    dstHeight = dstWidth * srcHeight / srcWidth
+                } else {
+                    dstWidth = dstHeight * srcWidth / srcHeight
+                }
+                // If deriving from the painter's aspect ratio would upscale the painter
+                // beyond its intrinsic size and overflow the max constraint, fall back to
+                // the painter's intrinsic size. The max constraint can be a budget that
+                // was computed from intrinsic measurements that did not upscale.
+                if (widthDriven && constraints.hasBoundedHeight && dstHeight > constraints.maxHeight) {
+                    dstWidth = minOf(dstWidth, srcWidth)
+                    dstHeight = dstWidth * srcHeight / srcWidth
+                } else if (heightDriven && constraints.hasBoundedWidth && dstWidth > constraints.maxWidth) {
+                    dstHeight = minOf(dstHeight, srcHeight)
+                    dstWidth = dstHeight * srcWidth / srcHeight
+                }
+                val (scaledWidth, scaledHeight) = calculateScaledSize(Size(dstWidth, dstHeight))
+                return constraints.copy(
+                    minWidth = constraints.constrainWidth(scaledWidth.roundToInt()),
+                    minHeight = constraints.constrainHeight(scaledHeight.roundToInt()),
                 )
             }
         }
