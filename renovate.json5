@@ -27,17 +27,6 @@
     },
     "packageRules": [
         {
-            "matchManagers": ["gradle"],
-            "matchFileNames": ["gradle/libs.versions.toml"],
-            "matchUpdateTypes": ["minor", "patch"],
-            "matchPackageNames": [
-                "!/^org\\.jetbrains\\.compose(?:\\.[^:]+)*:/",
-                "!org.jetbrains.skiko:skiko",
-            ],
-            "groupName": "Gradle dependencies",
-            "groupSlug": "gradle-dependencies",
-        },
-        {
             "matchPackageNames": [
                 "/^org\\.jetbrains\\.compose(?:\\.[^:]+)*:/",
             ],
