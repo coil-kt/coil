@@ -10,7 +10,7 @@ coroutines = "1.11.0"
 dokka = "2.3.1"
 jetbrains-compose = "1.13.0"
 jetbrains-compose-material3 = "1.13.0"
-jetbrains-compose-material-icons-extended = "1.7.3"
+jetbrains-compose-material-icons-core = "1.7.3"
 kotlin = "2.5.0"
 ktlint = "1.8.0"
 ktor2 = "2.3.13"
@@ -70,7 +70,7 @@ coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", ve
 
 compose-components-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "jetbrains-compose" }
 compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "jetbrains-compose" }
-compose-material-icons-extended = { module = "org.jetbrains.compose.material:material-icons-extended", version.ref = "jetbrains-compose-material-icons-extended" }
+compose-material-icons-core = { module = "org.jetbrains.compose.material:material-icons-core", version.ref = "jetbrains-compose-material-icons-core" }
 compose-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "jetbrains-compose-material3" }
 compose-ui-test = { module = "org.jetbrains.compose.ui:ui-test", version.ref = "jetbrains-compose" }
 compose-ui-test-junit4 = { module = "org.jetbrains.compose.ui:ui-test-junit4", version.ref = "jetbrains-compose" }

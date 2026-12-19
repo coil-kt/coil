@@ -24,9 +24,15 @@ jobs:
               with:
                   distribution: 'zulu'
                   java-version: ${{ env.JAVA_VERSION }}
-
-            - name: Check Gradle wrapper
-              uses: gradle/actions/wrapper-validation@v6
+            - uses: gradle/actions/setup-gradle@v6
+              timeout-minutes: 5
+              with:
+                  validate-wrappers: true
+                  cache-overwrite-existing: true
+                  cache-read-only: true
+                  gradle-home-cache-excludes: &linux-cache-excludes |
+                      caches/*/transforms
+                      caches/transforms-*
 
             - name: Check style
               run: ./gradlew spotlessCheck
@@ -51,10 +57,11 @@ jobs:
                   distribution: 'zulu'
                   java-version: ${{ env.JAVA_VERSION }}
             - uses: gradle/actions/setup-gradle@v6
-              continue-on-error: true
               timeout-minutes: 5
               with:
+                  validate-wrappers: true
                   cache-overwrite-existing: true
+                  gradle-home-cache-excludes: *linux-cache-excludes
 
             - name: Install Skiko native dependencies
               run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libfontconfig1-dev libgl-dev
@@ -73,10 +80,14 @@ jobs:
                   distribution: 'zulu'
                   java-version: ${{ env.JAVA_VERSION }}
             - uses: gradle/actions/setup-gradle@v6
-              continue-on-error: true
               timeout-minutes: 5
               with:
+                  validate-wrappers: true
                   cache-overwrite-existing: true
+
+            - name: Cache Kotlin native dependencies
+              uses: ./.github/actions/cache-kotlin-native
+              continue-on-error: true
 
             - name: Unit tests
               run: ./gradlew iosSimulatorArm64Test tvosSimulatorArm64Test macosArm64Test
@@ -96,10 +107,13 @@ jobs:
                   distribution: 'zulu'
                   java-version: ${{ env.JAVA_VERSION }}
             - uses: gradle/actions/setup-gradle@v6
-              continue-on-error: true
               timeout-minutes: 5
               with:
+                  validate-wrappers: true
                   cache-overwrite-existing: true
+                  # The emulator variants share Gradle dependencies. Only one needs to save them.
+                  cache-read-only: ${{ github.ref != 'refs/heads/main' || matrix.api-level != 31 }}
+                  gradle-home-cache-excludes: *linux-cache-excludes
 
             - name: Enable KVM
               run: |
@@ -128,10 +142,12 @@ jobs:
                   distribution: 'zulu'
                   java-version: ${{ env.JAVA_VERSION }}
             - uses: gradle/actions/setup-gradle@v6
-              continue-on-error: true
               timeout-minutes: 5
               with:
+                  validate-wrappers: true
                   cache-overwrite-existing: true
+                  cache-read-only: true
+                  gradle-home-cache-excludes: *linux-cache-excludes
 
             - name: Build Compose and View samples
               # Place resource restrictions on this task so it doesn't crash.
@@ -150,10 +166,14 @@ jobs:
                   distribution: 'zulu'
                   java-version: ${{ env.JAVA_VERSION }}
             - uses: gradle/actions/setup-gradle@v6
-              continue-on-error: true
               timeout-minutes: 5
               with:
+                  validate-wrappers: true
                   cache-overwrite-existing: true
+
+            - name: Cache Kotlin native dependencies
+              uses: ./.github/actions/cache-kotlin-native
+              continue-on-error: true
 
             - name: Build iOS sample
               run: xcodebuild -project samples/compose/iosApp/iosApp.xcodeproj -scheme iosApp -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
@@ -164,12 +184,23 @@ jobs:
         timeout-minutes: 180
         if: github.repository == 'coil-kt/coil' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/2.x')
         needs: [checks, unit-tests, unit-tests-macos, instrumentation-tests, build-samples, build-samples-macos]
+        # Queue snapshot jobs to avoid overlapping uploads to Sonatype (HTTP 429).
+        concurrency:
+            group: deploy-snapshot
+            queue: single
+            cancel-in-progress: false
         steps:
             - uses: actions/checkout@v7
             - uses: actions/setup-java@v6
               with:
                   distribution: 'zulu'
                   java-version: ${{ env.JAVA_VERSION }}
+            - uses: gradle/actions/setup-gradle@v6
+              timeout-minutes: 5
+              with:
+                  validate-wrappers: true
+                  cache-overwrite-existing: true
+                  cache-read-only: true
 
             - name: Deploy snapshot
               env:
@@ -189,6 +220,13 @@ jobs:
               with:
                   distribution: 'zulu'
                   java-version: ${{ env.JAVA_VERSION }}
+            - uses: gradle/actions/setup-gradle@v6
+              timeout-minutes: 5
+              with:
+                  validate-wrappers: true
+                  cache-overwrite-existing: true
+                  cache-read-only: true
+                  gradle-home-cache-excludes: *linux-cache-excludes
             - uses: actions/setup-python@v7
               with:
                   python-version: '3.x'
