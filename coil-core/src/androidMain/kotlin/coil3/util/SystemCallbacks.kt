@@ -9,6 +9,12 @@ import android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE
 import android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
 import android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
 import android.content.res.Configuration
+import android.os.Handler
+import android.os.Looper
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import coil3.RealImageLoader
 import coil3.annotation.VisibleForTesting
 import coil3.memory.MemoryCache
@@ -19,8 +25,8 @@ internal actual fun SystemCallbacks(
 ): SystemCallbacks = AndroidSystemCallbacks(imageLoader)
 
 /**
- * Proxies [ActivityLifecycleCallbacks] and [ComponentCallbacks2] calls to a weakly referenced
- * [imageLoader].
+ * Proxies [ActivityLifecycleCallbacks], [ComponentCallbacks2], and process lifecycle calls to a
+ * weakly referenced [imageLoader].
  *
  * This prevents the system from having a strong reference to the [imageLoader], which allows
  * it to be freed automatically by the garbage collector. If the [imageLoader] is freed, it
@@ -31,7 +37,8 @@ internal actual fun SystemCallbacks(
 @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
 internal class AndroidSystemCallbacks(
     imageLoader: RealImageLoader,
-) : SystemCallbacks, ComponentCallbacks2, DefaultActivityLifecycleCallbacks {
+    private val processLifecycle: () -> Lifecycle = { ProcessLifecycleOwner.get().lifecycle },
+) : SystemCallbacks, ComponentCallbacks2, DefaultActivityLifecycleCallbacks, DefaultLifecycleObserver {
     @VisibleForTesting val imageLoader = WeakReference(imageLoader)
     @VisibleForTesting var application: Application? = null
         private set
@@ -40,6 +47,8 @@ internal class AndroidSystemCallbacks(
     private var memoryCache: WeakReference<MemoryCache>? = null
     private var previousMaxSize = 0L
     private var appliedMaxSize = 0L
+    @VisibleForTesting var observedLifecycle: Lifecycle? = null
+        private set
 
     @Synchronized
     override fun registerMemoryPressureCallbacks() {
@@ -54,6 +63,29 @@ internal class AndroidSystemCallbacks(
         }
         this.application = application
         application.registerComponentCallbacks(this)
+
+        if (options.memoryCacheMaxSizePercentWhileInBackground != 1.0) {
+            // The system doesn't dispatch TRIM_MEMORY_UI_HIDDEN while the process is kept at a
+            // perceptible priority (e.g. by a foreground service) after its UI is hidden.
+            // Observe the process lifecycle to restrict the memory cache in that case as well.
+            runOnMainThread {
+                synchronized(this) {
+                    if (this.application != null && observedLifecycle == null) {
+                        val lifecycle = processLifecycle()
+                        lifecycle.addObserver(this)
+                        observedLifecycle = lifecycle
+                        if (lifecycle.currentState == Lifecycle.State.CREATED) {
+                            val imageLoader = imageLoader.get()
+                            if (imageLoader != null &&
+                                imageLoader.options.memoryCacheLazy.isInitialized()
+                            ) {
+                                registerActivityCallbacks(imageLoader)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     @Synchronized
@@ -61,6 +93,13 @@ internal class AndroidSystemCallbacks(
         unregisterActivityCallbacks()
         application?.unregisterComponentCallbacks(this)
         application = null
+        val lifecycle = observedLifecycle
+        observedLifecycle = null
+        if (lifecycle != null) {
+            runOnMainThread {
+                lifecycle.removeObserver(this)
+            }
+        }
         imageLoader.clear()
     }
 
@@ -125,10 +164,30 @@ internal class AndroidSystemCallbacks(
 
     override fun onActivityStarted(activity: Activity) = unregisterActivityCallbacks()
 
+    override fun onStart(owner: LifecycleOwner) {
+        if (imageLoader.get() == null) return shutdown()
+        unregisterActivityCallbacks()
+    }
+
+    override fun onStop(owner: LifecycleOwner) {
+        val imageLoader = imageLoader.get() ?: return shutdown()
+        if (imageLoader.options.memoryCacheLazy.isInitialized()) {
+            registerActivityCallbacks(imageLoader)
+        }
+    }
+
     override fun onLowMemory() = onTrimMemory(TRIM_MEMORY_COMPLETE)
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         if (imageLoader.get() == null) shutdown()
+    }
+
+    private fun runOnMainThread(block: () -> Unit) {
+        if (isMainThread()) {
+            block()
+        } else {
+            Handler(Looper.getMainLooper()).post(block)
+        }
     }
 
     private companion object {

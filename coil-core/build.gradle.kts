@@ -51,6 +51,7 @@ kotlin {
                 implementation(libs.androidx.appcompat.resources)
                 implementation(libs.androidx.core)
                 implementation(libs.androidx.exifinterface)
+                implementation(libs.androidx.lifecycle.process)
                 implementation(libs.androidx.profileinstaller)
                 implementation(libs.coroutines.android)
                 api(libs.androidx.lifecycle.runtime)
