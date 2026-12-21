@@ -53,6 +53,7 @@ include(
 // Private modules
 include(
     "internal:benchmark",
+    "internal:benchmark-app",
     "internal:test-compose-screenshot",
     "internal:test-compose-ui-multiplatform",
     "internal:test-js-es-modules",
