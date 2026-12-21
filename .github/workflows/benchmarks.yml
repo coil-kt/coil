@@ -80,9 +80,6 @@ jobs:
                       adb shell wm density 320
                       adb shell settings put system screen_off_timeout 3600000
                       python3 -u internal/benchmark-app/run.py
-            - name: Summarize paired differences
-              run: python3 internal/benchmark-app/report.py build/benchmarks/samples.jsonl | tee -a "$GITHUB_STEP_SUMMARY"
-              shell: bash
             - uses: actions/upload-artifact@v7
               if: always()
               with:
@@ -90,3 +87,19 @@ jobs:
                   path: |
                       build/benchmarks/*.json
                       build/benchmarks/*.jsonl
+    report:
+        needs: measure
+        runs-on: ubuntu-24.04
+        timeout-minutes: 5
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
+            - uses: actions/download-artifact@v6
+              with:
+                  pattern: measurements-*
+                  path: results
+            - name: Summarize paired differences across runners
+              shell: bash
+              run: |
+                  python3 internal/benchmark-app/report.py results/*/samples.jsonl | tee -a "$GITHUB_STEP_SUMMARY"

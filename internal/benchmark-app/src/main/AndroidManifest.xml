@@ -1,5 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <application
+        android:icon="@android:drawable/ic_menu_gallery"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <profileable android:shell="true" />
         <activity android:name=".MainActivity" android:exported="true" />
     </application>

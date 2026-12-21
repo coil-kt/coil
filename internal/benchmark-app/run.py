@@ -75,11 +75,12 @@ def main():
     with (OUT / "samples.jsonl").open("w") as output:
         for pair in range(int(os.environ.get("PAIRS", 4))):
             order = pair + runner
-            for side in sides[::(-1) ** (order % 2)]:
-                for mode in ["on", "off"][::(-1) ** ((order // 2) % 2)]:
+            for side in (reversed(sides) if order % 2 else sides):
+                for mode in (("off", "on") if order % 4 >= 2 else ("on", "off")):
                     install(OUT / f"{side}-{mode}.apk")
-                    for trial in range(int(os.environ.get("TRIALS", 3))):
-                        for ui in ["views", "compose"][::(-1) ** ((trial + order) % 2)]:
+                    for trial in range(3):
+                        uis = ("views", "compose")
+                        for ui in (reversed(uis) if (trial + order) % 2 else uis):
                             sample = launch(ui)
                             sample.update(runner=runner, pair=pair, side=side, profile=mode, ui=ui, trial=trial)
                             print(json.dumps(sample), file=output, flush=True)
