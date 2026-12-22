@@ -52,11 +52,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Both UIs share this cold path. Select the UI only after both clocks stop.
+        val cpuStart = Debug.threadCpuTimeNanos()
         val start = elapsedRealtimeNanos()
         val loader = ImageLoader.Builder(applicationContext)
             .memoryCache { MemoryCache.Builder().maxSizeBytes(6L * 1024 * 1024).build() }
             .build()
         val creationNs = elapsedRealtimeNanos() - start
+        val creationCpuNs = Debug.threadCpuTimeNanos() - cpuStart
+        check(cpuStart >= 0 && creationCpuNs > 0)
 
         val files = listOf("normal.jpg", "normal_small.jpg", "normal_grayscale.jpg")
         val requests = List(100) { index ->
@@ -89,7 +93,7 @@ class MainActivity : ComponentActivity() {
                 while (loaded.size < visible || pending != 0) nextFrame()
             }
             delay(500)
-            measure(creationNs, scroll)
+            measure(creationNs, creationCpuNs, scroll)
         }
     }
 
@@ -156,15 +160,25 @@ class MainActivity : ComponentActivity() {
         lateinit var request: ImageRequest
     }
 
-    private suspend fun measure(creationNs: Long, scroll: (Int) -> Int) {
+    private suspend fun measure(
+        creationNs: Long,
+        creationCpuNs: Long,
+        scroll: (Int) -> Int,
+    ) {
         val thread = HandlerThread("Frame samples").apply { start() }
         val handler = Handler(thread.looper)
         val frames = mutableMapOf<Long, LongArray>()
-        val listener = Window.OnFrameMetricsAvailableListener { _, frame, _ ->
+        var droppedReports = 0
+        val listener = Window.OnFrameMetricsAvailableListener { _, frame, dropped ->
+            droppedReports += dropped
             val time = frame.getMetric(FrameMetrics.VSYNC_TIMESTAMP)
             frames[time] = longArrayOf(
                 frame.getMetric(FrameMetrics.TOTAL_DURATION),
                 frame.getMetric(FrameMetrics.DEADLINE),
+                frame.getMetric(FrameMetrics.INPUT_HANDLING_DURATION) +
+                    frame.getMetric(FrameMetrics.ANIMATION_DURATION) +
+                    frame.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION) +
+                    frame.getMetric(FrameMetrics.DRAW_DURATION),
             )
         }
         window.addOnFrameMetricsAvailableListener(listener, handler)
@@ -179,6 +193,8 @@ class MainActivity : ComponentActivity() {
                 handler.postDelayed(this, 100)
             }
         }
+        // Keep the synchronous PSS query out of the first measured frame.
+        repeat(2) { nextFrame() }
         handler.post(sampler)
         val stamps = LongArray(STEPS * 2)
         val step = rowHeight / 3
@@ -202,13 +218,16 @@ class MainActivity : ComponentActivity() {
             val result = JSONObject()
                 .put("indices", JSONArray(indices))
                 .put("creationNs", creationNs)
+                .put("creationCpuNs", creationCpuNs)
+                .put("droppedReports", droppedReports)
                 .put("initialPssKb", initialPss)
                 .put("finalPssKb", finalPss)
                 .put("peakRssKb", peakRss)
                 .put("loaded", count)
                 .put("steps", stamps.size)
                 .put("motionNs", stamps.last() - stamps.first())
-                .put("frames", JSONArray(motion.values.map { JSONArray(it) }))
+                .put("frames", JSONArray(motion.values.map { JSONArray(it.take(2)) }))
+                .put("uiNs", JSONArray(motion.values.map { it[2] }))
             val dir = checkNotNull(getExternalFilesDir(null))
             val tmp = File(dir, "pending")
             tmp.writeText(result.toString())

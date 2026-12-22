@@ -33,6 +33,9 @@ jobs:
               with:
                   validate-wrappers: true
                   cache-read-only: true
+            - name: Test measurement order and statistics
+              working-directory: internal/benchmark-app
+              run: python3 -B -m unittest test_report.py
             - name: Build release APKs with and without Coil profile rules
               env:
                   BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}

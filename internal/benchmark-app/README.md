@@ -5,18 +5,24 @@ Manual runs compare the selected commit with itself on three GitHub-hosted runne
 Both sides of a same-commit comparison use copies of the same APKs. This measures
 run-to-run noise, excluding rebuild variability. Results are informational.
 
-Each runner uses one disposable API 34 emulator. Four paired rounds alternate which
-revision goes first and balance profile order. Each installation starts three fresh
-processes per UI. Both grids use the same local JPEGs with distinct cache keys,
-a 6 MiB memory cache and 120 position-checked scroll steps down and back.
+Each runner uses one disposable API 34 emulator. Each of four paired rounds runs
+the revisions back to back for each profile, then repeats those blocks in reverse.
+This balances time drift within the round. The first revision and profile rotate
+across rounds. Each installation starts three fresh processes per UI, giving six
+launches per UI, revision and profile in each pair. Both grids use the same local JPEGs,
+distinct cache keys, 6 MiB memory cache and 120 position-checked scroll steps.
 
-- Creation measures the first ImageLoader builder through build(), excluding the first request.
-- Scrolling uses Window FrameMetrics within the motion interval. P95 is the nearest rank of
-  total duration minus frame deadline. The missed fraction counts positive overruns.
-  A scroll step need not produce a distinct window frame. Inspect frame counts and motionNs
-  in the raw data. Reject runs with fewer than 60 frames or 40 distinct loaded items.
-- Memory is whole-process PSS after settling and the largest RSS sample taken at 100 ms
-  intervals during motion. The latter can miss brief spikes.
+- Creation measures the first ImageLoader builder through build(), excluding the first
+  request. Pool the 12 launches before UI selection. Report elapsed and thread CPU time
+  separately, averaging the middle eight observations of each. All raw times are saved.
+- For each UI, compute nearest-rank P95 over all window frames during the six scrolls.
+  Overrun is total duration minus each frame's own deadline. The missed fraction counts
+  positive overruns. UI phase duration sums input, animation, layout and draw time.
+  Retain the frame count, dropped report count and motion duration. A scroll step need
+  not produce a distinct frame. Reject fewer than 60 frames or 40 loaded items.
+- Report mean whole-process PSS after settling, mean growth since the initial viewport
+  and mean of per-launch RSS peaks sampled at 100 ms intervals during motion. Brief peaks
+  can be missed. Growth helps separate initial footprint variation from scrolling.
 - Profile savings compare APKs with and without Coil's two baseline profile files.
   Both retain dependency rules. The runner verifies equal DEX hashes, different packaged
   profiles, successful installation and ART speed-profile compilation.

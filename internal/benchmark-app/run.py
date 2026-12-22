@@ -40,7 +40,8 @@ def launch(ui):
     sample = json.loads(raw)
     frames = sample["frames"]
     if (sample["steps"] != 120 or len(frames) < 60 or sample["loaded"] < 40
-            or min(sample[k] for k in ("creationNs", "initialPssKb", "finalPssKb", "peakRssKb")) <= 0
+            or len(sample["uiNs"]) != len(frames) or min(sample["uiNs"]) < 0
+            or min(sample[k] for k in ("creationNs", "creationCpuNs", "initialPssKb", "finalPssKb", "peakRssKb")) <= 0
             or any(min(frame) <= 0 for frame in frames)):
         raise ValueError(sample)
     return sample
@@ -61,6 +62,20 @@ def verify(side):
     return hashes
 
 
+def schedule(order):
+    # Keep A and B adjacent for each profile. Mirror the entire block to balance drift.
+    sides = ["base", "candidate"]
+    profiles = ["on", "off"]
+    if order % 2:
+        sides.reverse()
+    if order % 4 >= 2:
+        profiles.reverse()
+    block = [(s, p) for p in profiles for s in sides]
+    for index, (side, profile) in enumerate(block + block[::-1]):
+        first = 0 if index < len(block) else 3
+        yield side, profile, range(first, first + 3)
+
+
 def main():
     if adb("shell", "getprop", "ro.kernel.qemu") != "1":
         raise RuntimeError("A disposable emulator is required")
@@ -75,17 +90,16 @@ def main():
     with (OUT / "samples.jsonl").open("w") as output:
         for pair in range(int(os.environ.get("PAIRS", 4))):
             order = pair + runner
-            for side in (reversed(sides) if order % 2 else sides):
-                for mode in (("off", "on") if order % 4 >= 2 else ("on", "off")):
-                    install(OUT / f"{side}-{mode}.apk")
-                    for trial in range(3):
-                        uis = ("views", "compose")
-                        for ui in (reversed(uis) if (trial + order) % 2 else uis):
-                            sample = launch(ui)
-                            sample.update(runner=runner, pair=pair, side=side, profile=mode, ui=ui, trial=trial)
-                            print(json.dumps(sample), file=output, flush=True)
-                            print(pair, side, mode, ui, trial, len(sample["frames"]), sample["creationNs"],
-                                  sample["finalPssKb"], flush=True)
+            for side, mode, trials in schedule(order):
+                install(OUT / f"{side}-{mode}.apk")
+                for trial in trials:
+                    uis = ("views", "compose")
+                    for ui in (reversed(uis) if (trial + order) % 2 else uis):
+                        sample = launch(ui)
+                        sample.update(runner=runner, pair=pair, side=side, profile=mode, ui=ui, trial=trial)
+                        print(json.dumps(sample), file=output, flush=True)
+                        print(pair, side, mode, ui, trial, len(sample["frames"]), sample["creationNs"],
+                              sample["finalPssKb"], flush=True)
 
 
 if __name__ == "__main__":
