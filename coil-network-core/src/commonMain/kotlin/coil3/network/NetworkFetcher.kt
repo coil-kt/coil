@@ -182,7 +182,11 @@ class NetworkFetcher(
         }
 
         val writeResult = cacheStrategy.value.write(cacheResponse, networkRequest, networkResponse, options)
-        val modifiedNetworkResponse = writeResult.response ?: return null
+        val modifiedNetworkResponse = writeResult.response
+        if (modifiedNetworkResponse == null) {
+            snapshot?.closeQuietly()
+            return null
+        }
 
         // Open a new editor. Return null if we're unable to write to this entry.
         val editor = if (snapshot != null) {
