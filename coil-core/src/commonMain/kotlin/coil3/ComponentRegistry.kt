@@ -7,6 +7,7 @@ import coil3.intercept.Interceptor
 import coil3.key.Keyer
 import coil3.map.Mapper
 import coil3.request.Options
+import coil3.util.findKey
 import coil3.util.flatMapIndices
 import coil3.util.forEachIndices
 import coil3.util.toImmutableList
@@ -22,12 +23,37 @@ import kotlin.reflect.KClass
 class ComponentRegistry private constructor(
     val interceptors: List<Interceptor>,
     val mappers: List<Pair<Mapper<out Any, out Any>, KClass<out Any>>>,
-    val keyers: List<Pair<Keyer<out Any>, KClass<out Any>>>,
+    internal val eagerKeyers: List<Pair<Keyer<out Any>, KClass<out Any>>>,
+    private val lazyKeyers: Lazy<List<Pair<Keyer<out Any>, KClass<out Any>>>>?,
     private var lazyFetcherFactories: List<() -> List<Pair<Fetcher.Factory<out Any>, KClass<out Any>>>>,
     private var lazyDecoderFactories: List<() -> List<Decoder.Factory>>,
 ) {
 
-    constructor() : this(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
+    constructor() : this(emptyList(), emptyList(), emptyList(), null, emptyList(), emptyList())
+
+    private val allKeyersLazy = lazyKeyers?.let {
+        lazy { (eagerKeyers + it.value).toImmutableList() }
+    }
+
+    /**
+     * All registered [Keyer]s with explicit and built-in keyers ordered before service-loaded
+     * fallback keyers.
+     *
+     * Accessing this property initializes any lazy/service-loaded keyers on the calling thread.
+     * Avoid accessing it on the main thread when service loading is enabled.
+     */
+    val keyers: List<Pair<Keyer<out Any>, KClass<out Any>>>
+        get() = allKeyersLazy?.value ?: eagerKeyers
+
+    internal val hasLazyKeyers: Boolean
+        get() = lazyKeyers != null
+
+    internal val lazyKeyersOrNull: List<Pair<Keyer<out Any>, KClass<out Any>>>?
+        get() = if (lazyKeyers?.isInitialized() == true) lazyKeyers.value else null
+
+    internal fun resolveLazyKeyers(): List<Pair<Keyer<out Any>, KClass<out Any>>> {
+        return lazyKeyers?.value ?: emptyList()
+    }
 
     val fetcherFactories: List<Pair<Fetcher.Factory<out Any>, KClass<out Any>>> by lazy {
         lazyFetcherFactories.flatMapIndices { it() }.also { lazyFetcherFactories = emptyList() }
@@ -56,16 +82,15 @@ class ComponentRegistry private constructor(
     /**
      * Convert [data] to a string key using the registered [keyers].
      *
+     * Explicit and built-in keyers are checked before lazy/service-loaded fallback keyers, which
+     * are initialized on demand only when no eager keyer produces a key. Calling this on the main
+     * thread with unmatched data can trigger service loading.
+     *
      * @return The cache key, or 'null' if [data] should not be cached.
      */
-    @Suppress("UNCHECKED_CAST")
     fun key(data: Any, options: Options): String? {
-        keyers.forEachIndices { (keyer, type) ->
-            if (type.isInstance(data)) {
-                (keyer as Keyer<Any>).key(data, options)?.let { return it }
-            }
-        }
-        return null
+        return findKey(eagerKeyers, data, options)
+            ?: lazyKeyers?.let { findKey(it.value, data, options) }
     }
 
     /**
@@ -121,6 +146,7 @@ class ComponentRegistry private constructor(
         internal val interceptors: MutableList<Interceptor>
         internal val mappers: MutableList<Pair<Mapper<out Any, *>, KClass<out Any>>>
         internal val keyers: MutableList<Pair<Keyer<out Any>, KClass<out Any>>>
+        internal val lazyKeyers: MutableList<Lazy<List<Pair<Keyer<out Any>, KClass<out Any>>>>>
         internal val lazyFetcherFactories: MutableList<() -> List<Pair<Fetcher.Factory<out Any>, KClass<out Any>>>>
         internal val lazyDecoderFactories: MutableList<() -> List<Decoder.Factory>>
 
@@ -128,6 +154,7 @@ class ComponentRegistry private constructor(
             interceptors = mutableListOf()
             mappers = mutableListOf()
             keyers = mutableListOf()
+            lazyKeyers = mutableListOf()
             lazyFetcherFactories = mutableListOf()
             lazyDecoderFactories = mutableListOf()
         }
@@ -135,7 +162,8 @@ class ComponentRegistry private constructor(
         constructor(registry: ComponentRegistry) {
             interceptors = registry.interceptors.toMutableList()
             mappers = registry.mappers.toMutableList()
-            keyers = registry.keyers.toMutableList()
+            keyers = registry.eagerKeyers.toMutableList()
+            lazyKeyers = registry.lazyKeyers?.let { mutableListOf(it) } ?: mutableListOf()
             lazyFetcherFactories = registry.fetcherFactories.mapTo(mutableListOf()) { { listOf(it) } }
             lazyDecoderFactories = registry.decoderFactories.mapTo(mutableListOf()) { { listOf(it) } }
         }
@@ -159,6 +187,13 @@ class ComponentRegistry private constructor(
         /** Register a [Keyer]. */
         fun <T : Any> add(keyer: Keyer<T>, type: KClass<T>) = apply {
             keyers += keyer to type
+        }
+
+        /** Register a factory of [Keyer]s. */
+        internal fun addKeyers(
+            factory: () -> List<Pair<Keyer<out Any>, KClass<out Any>>>,
+        ) = apply {
+            lazyKeyers += lazy { factory().toImmutableList() }
         }
 
         /** Register a [Fetcher.Factory]. */
@@ -185,10 +220,19 @@ class ComponentRegistry private constructor(
         }
 
         fun build(): ComponentRegistry {
+            val lazyKeyers = when (lazyKeyers.size) {
+                0 -> null
+                1 -> lazyKeyers[0]
+                else -> {
+                    val delegates = lazyKeyers.toImmutableList()
+                    lazy { delegates.flatMapIndices { it.value }.toImmutableList() }
+                }
+            }
             return ComponentRegistry(
                 interceptors = interceptors.toImmutableList(),
                 mappers = mappers.toImmutableList(),
-                keyers = keyers.toImmutableList(),
+                eagerKeyers = keyers.toImmutableList(),
+                lazyKeyers = lazyKeyers,
                 lazyFetcherFactories = lazyFetcherFactories.toImmutableList(),
                 lazyDecoderFactories = lazyDecoderFactories.toImmutableList(),
             )

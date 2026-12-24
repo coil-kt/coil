@@ -20,10 +20,12 @@ import coil3.size.Size
 import coil3.size.isOriginal
 import coil3.size.pxOrElse
 import coil3.util.Logger
+import coil3.util.findKey
 import coil3.util.isPlaceholderCached
-import coil3.util.key
 import coil3.util.log
+import coil3.util.logMissingKeyer
 import kotlin.math.abs
+import kotlinx.coroutines.withContext
 
 internal class MemoryCacheService(
     private val imageLoader: ImageLoader,
@@ -32,7 +34,7 @@ internal class MemoryCacheService(
 ) {
 
     /** Create a [MemoryCache.Key] for this request. */
-    fun newCacheKey(
+    suspend fun newCacheKey(
         request: ImageRequest,
         mappedData: Any,
         options: Options,
@@ -50,7 +52,7 @@ internal class MemoryCacheService(
 
         // Slow path: create a new memory cache key.
         eventListener.keyStart(request, mappedData)
-        val key = imageLoader.components.key(mappedData, options, logger, TAG)
+        val key = key(request, mappedData, options)
         eventListener.keyEnd(request, key)
         if (key == null) {
             return null
@@ -64,6 +66,35 @@ internal class MemoryCacheService(
         } else {
             return MemoryCache.Key(key, request.memoryCacheKeyExtras)
         }
+    }
+
+    private suspend fun key(
+        request: ImageRequest,
+        mappedData: Any,
+        options: Options,
+    ): String? {
+        val components = imageLoader.components
+        var hasKeyerForType = false
+        findKey(components.eagerKeyers, mappedData, options) {
+            hasKeyerForType = true
+        }?.let { return it }
+
+        if (components.hasLazyKeyers) {
+            // Only initialize service-loaded keyers on fetcherCoroutineContext; keep key() and
+            // subsequent cache validation on the caller's context.
+            val lazyKeyers = components.lazyKeyersOrNull
+                ?: withContext(request.fetcherCoroutineContext) {
+                    components.resolveLazyKeyers()
+                }
+            findKey(lazyKeyers, mappedData, options) {
+                hasKeyerForType = true
+            }?.let { return it }
+        }
+
+        if (!hasKeyerForType) {
+            logMissingKeyer(mappedData, logger, TAG)
+        }
+        return null
     }
 
     /** Get the [MemoryCache.Value] for this request. */

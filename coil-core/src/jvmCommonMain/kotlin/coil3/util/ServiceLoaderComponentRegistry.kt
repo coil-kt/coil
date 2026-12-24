@@ -19,12 +19,22 @@ actual object ServiceLoaderComponentRegistry {
             DecoderServiceLoaderTarget::class.java.classLoader,
         ).iterator().asSequence().toList().toImmutableList()
     }
+    actual val keyers by lazy {
+        ServiceLoader.load(
+            KeyerServiceLoaderTarget::class.java,
+            KeyerServiceLoaderTarget::class.java.classLoader,
+        ).iterator().asSequence().toList().toImmutableList()
+    }
 
     actual fun register(fetcher: FetcherServiceLoaderTarget<*>) {
         throw UnsupportedOperationException()
     }
 
     actual fun register(decoder: DecoderServiceLoaderTarget) {
+        throw UnsupportedOperationException()
+    }
+
+    actual fun register(keyer: KeyerServiceLoaderTarget<*>) {
         throw UnsupportedOperationException()
     }
 }
