@@ -17,6 +17,7 @@ import kotlin.js.Promise
 import kotlin.js.set
 import kotlinx.coroutines.CompletableDeferred
 import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.Data
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.impl.use
 import org.khronos.webgl.toInt8Array
@@ -332,3 +333,5 @@ private fun ByteArray.int32(offset: Int, littleEndian: Boolean = false): UInt {
 }
 
 private fun Byte.asInt() = this.toUInt() and 0xFFu
+
+internal actual fun tryMakeData(source: ImageSource): Data? = null
