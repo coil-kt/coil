@@ -116,7 +116,7 @@ Here's a list of the main artifacts Coil has published to `mavenCentral()`:
 * `io.coil-kt.coil3:coil-network-ktor3`: Includes support for fetching images from the network using [Ktor 3](https://github.com/ktorio/ktor).
 * `io.coil-kt.coil3:coil-network-httpengine`: Includes support for fetching images from the network using Android's [HttpEngine](https://developer.android.com/reference/android/net/http/HttpEngine). Requires Android API 34 or higher, or S SDK Extension 7 or higher on Android API 31–33.
 * `io.coil-kt.coil3:coil-network-cache-control`: Includes support for respecting [`Cache-Control` headers](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Cache-Control) when fetching images from the network.
-* `io.coil-kt.coil3:coil-gif`: Includes two [decoders](/coil/api/coil-core/coil3.decode/-decoder) to support decoding GIFs. See [GIFs](gifs.md) for more details.
+* `io.coil-kt.coil3:coil-gif`: Supports animated GIFs and WebP images. See [GIFs](gifs.md) for supported platforms and formats.
 * `io.coil-kt.coil3:coil-svg`: Includes a [decoder](/coil/api/coil-core/coil3.decode/-decoder) to support decoding SVGs. See [SVGs](svgs.md) for more details.
 * `io.coil-kt.coil3:coil-video`: Includes a [decoder](/coil/api/coil-core/coil3.decode/-decoder) to support decoding frames from [any of Android's supported video formats](https://developer.android.com/guide/topics/media/media-formats#video-codecs). See [videos](videos.md) for more details.
 * `io.coil-kt.coil3:coil-test`: Includes classes to support testing. See [testing](testing.md) for more details.
