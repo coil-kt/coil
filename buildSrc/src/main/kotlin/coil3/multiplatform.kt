@@ -12,6 +12,7 @@ import org.jetbrains.kotlin.gradle.targets.js.dsl.KotlinJsTargetDsl
 import org.jetbrains.kotlin.gradle.targets.js.npm.npmProject
 import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest
 import org.jetbrains.kotlin.konan.target.Family
+import org.jetbrains.kotlin.konan.target.HostManager
 
 fun Project.addAllMultiplatformTargets(
     enableWasm: Boolean = true,
@@ -104,10 +105,10 @@ fun Project.addAllMultiplatformTargets(
                 linuxArm64()
             }
 
-            if (System.getProperty("os.name").startsWith("Windows")) {
+            if (HostManager.host.family != Family.LINUX) {
                 targets.withType<KotlinNativeTarget>().configureEach {
                     if (konanTarget.family == Family.LINUX) {
-                        // Skip linking Linux test binaries as well as running them on Windows.
+                        // Linking Skiko test binaries requires Linux system libraries.
                         binaries.withType<TestExecutable>().configureEach {
                             linkTaskProvider.configure { enabled = false }
                         }
