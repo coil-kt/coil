@@ -1,12 +1,15 @@
 package coil3.network
 
 import coil3.Extras
+import coil3.ImageLoader
 import coil3.disk.DiskCache
 import coil3.fetch.SourceFetchResult
+import coil3.request.CachePolicy
 import coil3.request.Options
 import coil3.test.utils.RobolectricTest
 import coil3.test.utils.context
 import coil3.test.utils.runTestAsync
+import coil3.toUri
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -17,6 +20,32 @@ import okio.ByteString.Companion.toByteString
 import okio.fakefilesystem.FakeFileSystem
 
 class NetworkFetcherTest : RobolectricTest() {
+
+    @Test
+    fun networkCachePolicyEnforcementCanBeDisabled() = runTestAsync {
+        val imageLoader = ImageLoader.Builder(context)
+            .diskCache(null)
+            .enforceCacheDisabledInNetworkFetcher(false)
+            .build()
+        val client = FakeNetworkClient {
+            NetworkResponse(body = NetworkResponseBody(Buffer().writeUtf8("cached")))
+        }
+        val factory = NetworkFetcher.Factory(networkClient = { client })
+        val options = Options(context, networkCachePolicy = CachePolicy.DISABLED)
+        val url = "https://example.com/image.jpg".toUri()
+
+        try {
+            val fetcher = assertNotNull(factory.create(url, options, imageLoader))
+            val result = assertIs<SourceFetchResult>(fetcher.fetch())
+            assertEquals("cached", result.source.use { it.source().readUtf8() })
+            assertEquals(
+                "only-if-cached, max-stale=2147483647",
+                client.requests.single().headers["Cache-Control"],
+            )
+        } finally {
+            imageLoader.shutdown()
+        }
+    }
 
     @Test
     fun networkRequestParamsArePassedThrough() = runTestAsync {

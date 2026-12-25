@@ -39,6 +39,8 @@ class NetworkFetcher(
     private val concurrentRequestStrategy: Lazy<ConcurrentRequestStrategy>,
 ) : Fetcher {
 
+    private var enforceCacheDisabled = true
+
     @Deprecated("Kept for binary compatibility.", level = DeprecationLevel.HIDDEN)
     constructor(
         url: String,
@@ -97,10 +99,11 @@ class NetworkFetcher(
                 }
             }
 
-            // Prevent executing requests on the main thread that could block due to a
-            // networking operation.
             if (options.networkCachePolicy.readEnabled) {
                 assertNotOnMainThread()
+            } else if (enforceCacheDisabled) {
+                // Not all network clients honor only-if-cached.
+                throw HttpException(NetworkResponse(code = 504))
             }
 
             // Slow path: fetch the image from the network.
@@ -329,7 +332,9 @@ class NetworkFetcher(
                 cacheStrategy = cacheStrategyLazy,
                 connectivityChecker = lazyOf(connectivityCheckerLazy.get(options.context)),
                 concurrentRequestStrategy = concurrentRequestStrategyLazy,
-            )
+            ).apply {
+                enforceCacheDisabled = imageLoader.enforceCacheDisabledInNetworkFetcher
+            }
         }
 
         private fun isApplicable(data: Uri): Boolean {

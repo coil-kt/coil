@@ -63,6 +63,10 @@ public final class coil3/network/HttpException : java/lang/RuntimeException {
 	public final fun getResponse ()Lcoil3/network/NetworkResponse;
 }
 
+public final class coil3/network/ImageLoadersKt {
+	public static final fun enforceCacheDisabledInNetworkFetcher (Lcoil3/ImageLoader$Builder;Z)Lcoil3/ImageLoader$Builder;
+}
+
 public final class coil3/network/ImageRequestsKt {
 	public static final fun getHttpBody (Lcoil3/Extras$Key$Companion;)Lcoil3/Extras$Key;
 	public static final fun getHttpBody (Lcoil3/request/ImageRequest;)Lcoil3/network/NetworkRequestBody;

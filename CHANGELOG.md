@@ -1,5 +1,9 @@
 # Changelog
 
+## [3.8.0] - Unreleased
+
+- **Important** — When `networkCachePolicy` disables network reads and Coil's disk cache can't satisfy a request, `NetworkFetcher` now fails with HTTP 504 without calling the `NetworkClient`. To let the client check its own cache as before, call `ImageLoader.Builder.enforceCacheDisabledInNetworkFetcher(false)`. Only opt out if your client honors `Cache-Control: only-if-cached`.
+
 ## [3.7.0] - December 8, 2026
 
 - **Important**: Increase Android's minimum SDK version to 24. ([#3579](https://github.com/coil-kt/coil/pull/3579))
