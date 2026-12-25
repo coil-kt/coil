@@ -2,6 +2,7 @@ package coil3.request
 
 import coil3.ImageLoader
 import coil3.memory.MemoryCache
+import coil3.plus
 import coil3.size.Size
 import coil3.util.Logger
 import coil3.util.SystemCallbacks
@@ -33,6 +34,12 @@ internal class NonAndroidRequestService(
     }
 
     override fun options(request: ImageRequest, size: Size): Options {
+        val defaults = request.defaults.extras
+        val extras = when {
+            defaults.asMap().isEmpty() -> request.extras
+            request.extras.asMap().isEmpty() -> defaults
+            else -> defaults + request.extras
+        }
         return Options(
             request.context,
             size,
@@ -43,7 +50,7 @@ internal class NonAndroidRequestService(
             request.memoryCachePolicy,
             request.diskCachePolicy,
             request.networkCachePolicy,
-            request.extras,
+            extras,
         )
     }
 

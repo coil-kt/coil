@@ -1,7 +1,13 @@
 package coil3
 
+import coil3.decode.DataSource
 import coil3.fetch.Fetcher
+import coil3.fetch.ImageFetchResult
 import coil3.request.ImageRequest
+import coil3.request.Options
+import coil3.request.addLastModifiedToFileCacheKey
+import coil3.request.maxBitmapSize
+import coil3.size.Size
 import coil3.test.utils.FakeImage
 import coil3.test.utils.RobolectricTest
 import coil3.test.utils.context
@@ -10,6 +16,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -70,6 +77,28 @@ class RealImageLoaderTest : RobolectricTest() {
 
         // Suspend until the request is cancelled.
         isCancelled.first { it }
+    }
+
+    @Test
+    fun requestExtrasOverrideImageLoaderDefaults() = runTest {
+        val imageLoader = imageLoader.newBuilder()
+            .maxBitmapSize(Size(32, 32))
+            .addLastModifiedToFileCacheKey(false)
+            .build()
+        lateinit var actual: Options
+        val request = ImageRequest.Builder(context)
+            .data(Unit)
+            .addLastModifiedToFileCacheKey(true)
+            .fetcherFactory<Unit> { _, options, _ ->
+                actual = options
+                Fetcher { ImageFetchResult(FakeImage(), false, DataSource.MEMORY) }
+            }
+            .build()
+
+        imageLoader.execute(request)
+
+        assertEquals(Size(32, 32), actual.maxBitmapSize)
+        assertTrue(actual.addLastModifiedToFileCacheKey)
     }
 
     /** Regression test: https://github.com/coil-kt/coil/issues/2119 */
