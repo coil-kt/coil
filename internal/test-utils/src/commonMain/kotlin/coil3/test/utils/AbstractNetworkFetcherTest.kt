@@ -7,13 +7,16 @@ import coil3.fetch.FetchResult
 import coil3.fetch.SourceFetchResult
 import coil3.network.ConcurrentRequestStrategy
 import coil3.network.DeDupeConcurrentRequestStrategy
+import coil3.network.HttpException
 import coil3.network.NetworkFetcher
+import coil3.request.CachePolicy
 import coil3.request.Options
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -60,6 +63,21 @@ abstract class AbstractNetworkFetcherTest : RobolectricTest() {
         assertIs<SourceFetchResult>(result)
         val actualSize = result.source.use { it.source().readAll(blackholeSink()) }
         assertEquals(expectedSize.toLong(), actualSize)
+    }
+
+    @Test
+    fun disabledNetworkReadsRequireADiskCacheHit() = runTestAsync {
+        val options = Options(context, networkCachePolicy = CachePolicy.DISABLED)
+        val body = byteArrayOf(1).toByteString()
+        val fetcher = newFetcher(responseBody = body, options = options)
+        val exception = assertFailsWith<HttpException> { fetcher.fetch() }
+        assertEquals(504, exception.response.code)
+
+        // Populate the disk cache, then retry with network reads disabled.
+        val result = newFetcher(responseBody = body).fetch()
+        assertIs<SourceFetchResult>(result).source.close()
+        val cached = assertIs<SourceFetchResult>(fetcher.fetch())
+        cached.source.use { assertEquals(DataSource.DISK, cached.dataSource) }
     }
 
     @Test

@@ -97,13 +97,13 @@ class NetworkFetcher(
                 }
             }
 
-            // Prevent executing requests on the main thread that could block due to a
-            // networking operation.
-            if (options.networkCachePolicy.readEnabled) {
-                assertNotOnMainThread()
+            // Not all network clients honor only-if-cached.
+            if (!options.networkCachePolicy.readEnabled) {
+                throw HttpException(NetworkResponse(code = 504))
             }
 
             // Slow path: fetch the image from the network.
+            assertNotOnMainThread()
             val networkRequest = readResult?.request ?: newRequest()
             var fetchResult = networkClient.value.executeRequest(networkRequest) { networkResponse ->
                 // Write the response to the disk cache then open a new snapshot.
