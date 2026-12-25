@@ -3,7 +3,6 @@
 package coil3.compose.internal
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
@@ -41,47 +40,47 @@ import kotlinx.coroutines.CoroutineDispatcher
 
 /** Create an [ImageRequest] from the [model]. */
 @Composable
-@NonRestartableComposable
 internal fun requestOf(model: Any?): ImageRequest {
+    // Do not refactor this. It's written carefully to optimize Compose's generated code.
     if (model is ImageRequest) {
         return model
-    } else {
-        val context = LocalPlatformContext.current
-        return remember(context, model) {
-            ImageRequest.Builder(context)
-                .data(model)
-                .build()
-        }
+    }
+
+    val context = LocalPlatformContext.current
+    return remember(context, model) {
+        ImageRequest.Builder(context)
+            .data(model)
+            .build()
     }
 }
 
 /** Create an [ImageRequest] with a not-null [SizeResolver] from the [model]. */
 @Composable
-@NonRestartableComposable
 internal fun requestOfWithSizeResolver(
     model: Any?,
     contentScale: ContentScale,
 ): ImageRequest {
+    // Do not refactor this. It's written carefully to optimize Compose's generated code.
+    if (model is ImageRequest && model.defined.sizeResolver != null) {
+        return model
+    }
+
     if (model is ImageRequest) {
-        if (model.defined.sizeResolver != null) {
-            return model
-        } else {
-            val sizeResolver = rememberSizeResolver(contentScale)
-            return remember(model, sizeResolver) {
-                model.newBuilder()
-                    .size(sizeResolver)
-                    .build()
-            }
-        }
-    } else {
-        val context = LocalPlatformContext.current
         val sizeResolver = rememberSizeResolver(contentScale)
-        return remember(context, model, sizeResolver) {
-            ImageRequest.Builder(context)
-                .data(model)
+        return remember(model, sizeResolver) {
+            model.newBuilder()
                 .size(sizeResolver)
                 .build()
         }
+    }
+
+    val context = LocalPlatformContext.current
+    val sizeResolver = rememberSizeResolver(contentScale)
+    return remember(context, model, sizeResolver) {
+        ImageRequest.Builder(context)
+            .data(model)
+            .size(sizeResolver)
+            .build()
     }
 }
 
@@ -97,7 +96,7 @@ private fun rememberSizeResolver(contentScale: ContentScale): SizeResolver {
     }
 }
 
-@Stable
+@Composable
 internal fun transformOf(
     placeholder: Painter?,
     error: Painter?,
@@ -122,7 +121,7 @@ internal fun transformOf(
     }
 }
 
-@Stable
+@Composable
 internal fun onStateOf(
     onLoading: ((State.Loading) -> Unit)?,
     onSuccess: ((State.Success) -> Unit)?,
@@ -143,7 +142,6 @@ internal fun onStateOf(
 }
 
 @Composable
-@NonRestartableComposable
 @ReadOnlyComposable
 internal inline fun AsyncImageState(
     model: Any?,
@@ -225,11 +223,9 @@ internal val CoroutineContext.dispatcher: CoroutineDispatcher?
 @ReadOnlyComposable
 @Composable
 internal fun previewHandler(): AsyncImagePreviewHandler? {
-    return if (LocalInspectionMode.current) {
-        LocalAsyncImagePreviewHandler.current
-    } else {
-        null
-    }
+    // Do not refactor this. It's written carefully to optimize Compose's generated code.
+    if (!LocalInspectionMode.current) return null
+    return LocalAsyncImagePreviewHandler.current
 }
 
 internal val UseMinConstraintsMeasurePolicy = MeasurePolicy { _, constraints ->
