@@ -1,0 +1,134 @@
+# JMH version: 1.37
+# VM version: JDK 21.0.13.1, OpenJDK 64-Bit Server VM, 21.0.13.1
+# VM invoker: /opt/homebrew/Cellar/openjdk@21/21.0.13.1/libexec/openjdk.jdk/Contents/Home/bin/java
+# VM options: -Djava.awt.headless=true -Xms512m -Xmx512m -XX:+UseG1GC
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 6 iterations, 400 ms each
+# Measurement: 8 iterations, 400 ms each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: bench.Frames.frame
+# Parameters: (scenario = changeString)
+
+# Run progress: 0.00% complete, ETA 00:00:05
+# Fork: 1 of 1
+# Warmup Iteration   1: PIXELS changeString fe41565aa2f5de9e048441247a3bc8e2ed709daffe7439cbb44ff56e767f8695 cd11d1e360900617581182f80c8e133b2adaf9a5cb4c83d693ff222defda97d8 4edc1a5b700da9603818d2f49e02b90564b9d87fbfef50f8a98630712febaedf c37c4f8bf5f7bece9e5a820cbf9ec41e31e003feb7ca58ad025fa35e8c7b5ddc
+COUNTERS changeString 91 58240 0 58240 0 0 1
+55.972 us/op
+# Warmup Iteration   2: COUNTERS changeString 152 97280 0 97280 0 0 1
+33.781 us/op
+# Warmup Iteration   3: COUNTERS changeString 155 99200 0 99200 0 0 1
+33.242 us/op
+# Warmup Iteration   4: COUNTERS changeString 161 103040 0 103040 0 0 1
+31.844 us/op
+# Warmup Iteration   5: COUNTERS changeString 161 103040 0 103040 0 0 1
+31.933 us/op
+# Warmup Iteration   6: COUNTERS changeString 161 103040 0 103040 0 0 1
+31.976 us/op
+Iteration   1: COUNTERS changeString 160 102400 0 102400 0 0 1
+32.058 us/op
+                 gc.alloc.rate:      801.094 MB/sec
+                 gc.alloc.rate.norm: 26944.573 B/op
+                 gc.count:           1.000 counts
+                 gc.time:            2.000 ms
+
+Iteration   2: COUNTERS changeString 162 103680 0 103680 0 0 1
+31.773 us/op
+                 gc.alloc.rate:      808.182 MB/sec
+                 gc.alloc.rate.norm: 26944.565 B/op
+                 gc.count:           1.000 counts
+                 gc.time:            1.000 ms
+
+Iteration   3: COUNTERS changeString 157 100480 0 100480 0 0 1
+32.074 us/op
+                 gc.alloc.rate:      800.560 MB/sec
+                 gc.alloc.rate.norm: 26944.583 B/op
+                 gc.count:           1.000 counts
+                 gc.time:            1.000 ms
+
+Iteration   4: COUNTERS changeString 161 103040 0 103040 0 0 1
+31.888 us/op
+                 gc.alloc.rate:      805.242 MB/sec
+                 gc.alloc.rate.norm: 26944.569 B/op
+                 gc.count:           1.000 counts
+                 gc.time:            1.000 ms
+
+Iteration   5: COUNTERS changeString 158 101120 0 101120 0 0 1
+32.559 us/op
+                 gc.alloc.rate:      788.547 MB/sec
+                 gc.alloc.rate.norm: 26944.580 B/op
+                 gc.count:           1.000 counts
+                 gc.time:            1.000 ms
+
+Iteration   6: COUNTERS changeString 154 98560 0 98560 0 0 1
+32.690 us/op
+                 gc.alloc.rate:      785.511 MB/sec
+                 gc.alloc.rate.norm: 26944.595 B/op
+                 gc.count:           2.000 counts
+                 gc.time:            2.000 ms
+
+Iteration   7: COUNTERS changeString 160 102400 0 102400 0 0 1
+32.059 us/op
+                 gc.alloc.rate:      801.030 MB/sec
+                 gc.alloc.rate.norm: 26944.573 B/op
+                 gc.count:           1.000 counts
+                 gc.time:            1.000 ms
+
+Iteration   8: COUNTERS changeString 161 103040 0 103040 0 0 1
+31.975 us/op
+                 gc.alloc.rate:      798.156 MB/sec
+                 gc.alloc.rate.norm: 26953.746 B/op
+                 gc.count:           1.000 counts
+                 gc.time:            1.000 ms
+
+
+
+Result "bench.Frames.frame":
+  32.135 ±(99.9%) 0.614 us/op [Average]
+  (min, avg, max) = (31.773, 32.135, 32.690), stdev = 0.321
+  CI (99.9%): [31.521, 32.748] (assumes normal distribution)
+
+Secondary result "bench.Frames.frame:gc.alloc.rate":
+  798.540 ±(99.9%) 14.888 MB/sec [Average]
+  (min, avg, max) = (785.511, 798.540, 808.182), stdev = 7.787
+  CI (99.9%): [783.652, 813.428] (assumes normal distribution)
+
+Secondary result "bench.Frames.frame:gc.alloc.rate.norm":
+  26945.723 ±(99.9%) 6.198 B/op [Average]
+  (min, avg, max) = (26944.565, 26945.723, 26953.746), stdev = 3.242
+  CI (99.9%): [26939.525, 26951.921] (assumes normal distribution)
+
+Secondary result "bench.Frames.frame:gc.count":
+  9.000 ±(99.9%) 0.001 counts [Sum]
+  (min, avg, max) = (1.000, 1.125, 2.000), stdev = 0.354
+  CI (99.9%): [9.000, 9.000] (assumes normal distribution)
+
+Secondary result "bench.Frames.frame:gc.time":
+  10.000 ±(99.9%) 0.001 ms [Sum]
+  (min, avg, max) = (1.000, 1.250, 2.000), stdev = 0.463
+  CI (99.9%): [10.000, 10.000] (assumes normal distribution)
+
+
+# Run complete. Total time: 00:00:06
+
+REMEMBER: The numbers below are just data. To gain reusable insights, you need to follow up on
+why the numbers are the way they are. Use profilers (see -prof, -lprof), design factorial
+experiments, perform baseline and negative tests that provide experimental control, make sure
+the benchmarking environment is safe on JVM/OS/HW level, ask for reviews from the domain experts.
+Do not assume the numbers tell you what you want them to tell.
+
+NOTE: Current JVM experimentally supports Compiler Blackholes, and they are in use. Please exercise
+extra caution when trusting the results, look into the generated code to check the benchmark still
+works, and factor in a small probability of new VM bugs. Additionally, while comparisons between
+different JVMs are already problematic, the performance difference caused by different Blackhole
+modes can be very significant. Please make sure you use the consistent Blackhole mode for comparisons.
+
+Benchmark                          (scenario)  Mode  Cnt      Score    Error   Units
+Frames.frame                     changeString  avgt    8     32.135 ±  0.614   us/op
+Frames.frame:gc.alloc.rate       changeString  avgt    8    798.540 ± 14.888  MB/sec
+Frames.frame:gc.alloc.rate.norm  changeString  avgt    8  26945.723 ±  6.198    B/op
+Frames.frame:gc.count            changeString  avgt    8      9.000           counts
+Frames.frame:gc.time             changeString  avgt    8     10.000               ms
+
+Benchmark result is saved to ui/02-changeString-context.json

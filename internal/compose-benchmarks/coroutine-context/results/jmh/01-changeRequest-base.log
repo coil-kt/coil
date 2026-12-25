@@ -1,0 +1,134 @@
+# JMH version: 1.37
+# VM version: JDK 21.0.13.1, OpenJDK 64-Bit Server VM, 21.0.13.1
+# VM invoker: /opt/homebrew/Cellar/openjdk@21/21.0.13.1/libexec/openjdk.jdk/Contents/Home/bin/java
+# VM options: -Djava.awt.headless=true -Xms512m -Xmx512m -XX:+UseG1GC
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 6 iterations, 400 ms each
+# Measurement: 8 iterations, 400 ms each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: bench.Frames.frame
+# Parameters: (scenario = changeRequest)
+
+# Run progress: 0.00% complete, ETA 00:00:05
+# Fork: 1 of 1
+# Warmup Iteration   1: PIXELS changeRequest fe41565aa2f5de9e048441247a3bc8e2ed709daffe7439cbb44ff56e767f8695 cd11d1e360900617581182f80c8e133b2adaf9a5cb4c83d693ff222defda97d8 4edc1a5b700da9603818d2f49e02b90564b9d87fbfef50f8a98630712febaedf c37c4f8bf5f7bece9e5a820cbf9ec41e31e003feb7ca58ad025fa35e8c7b5ddc
+COUNTERS changeRequest 93 59520 0 59520 0 0 1
+55.546 us/op
+# Warmup Iteration   2: COUNTERS changeRequest 152 97280 0 97280 0 0 1
+33.934 us/op
+# Warmup Iteration   3: COUNTERS changeRequest 151 96640 0 96640 0 0 1
+33.960 us/op
+# Warmup Iteration   4: COUNTERS changeRequest 157 100480 0 100480 0 0 1
+32.805 us/op
+# Warmup Iteration   5: COUNTERS changeRequest 157 100480 0 100480 0 0 1
+32.761 us/op
+# Warmup Iteration   6: COUNTERS changeRequest 154 98560 0 98560 0 0 1
+32.733 us/op
+Iteration   1: COUNTERS changeRequest 156 99840 0 99840 0 0 1
+32.742 us/op
+                 gc.alloc.rate:      810.461 MB/sec
+                 gc.alloc.rate.norm: 27840.587 B/op
+                 gc.count:           1.000 counts
+                 gc.time:            1.000 ms
+
+Iteration   2: COUNTERS changeRequest 158 101120 0 101120 0 0 1
+32.594 us/op
+                 gc.alloc.rate:      814.036 MB/sec
+                 gc.alloc.rate.norm: 27840.580 B/op
+                 gc.count:           1.000 counts
+                 gc.time:            2.000 ms
+
+Iteration   3: COUNTERS changeRequest 156 99840 0 99840 0 0 1
+32.974 us/op
+                 gc.alloc.rate:      804.627 MB/sec
+                 gc.alloc.rate.norm: 27840.587 B/op
+                 gc.count:           1.000 counts
+                 gc.time:            1.000 ms
+
+Iteration   4: COUNTERS changeRequest 155 99200 0 99200 0 0 1
+32.657 us/op
+                 gc.alloc.rate:      812.471 MB/sec
+                 gc.alloc.rate.norm: 27840.591 B/op
+                 gc.count:           2.000 counts
+                 gc.time:            2.000 ms
+
+Iteration   5: COUNTERS changeRequest 154 98560 0 98560 0 0 1
+32.697 us/op
+                 gc.alloc.rate:      811.391 MB/sec
+                 gc.alloc.rate.norm: 27840.595 B/op
+                 gc.count:           1.000 counts
+                 gc.time:            1.000 ms
+
+Iteration   6: COUNTERS changeRequest 155 99200 0 99200 0 0 1
+33.258 us/op
+                 gc.alloc.rate:      797.843 MB/sec
+                 gc.alloc.rate.norm: 27840.591 B/op
+                 gc.count:           1.000 counts
+                 gc.time:            1.000 ms
+
+Iteration   7: COUNTERS changeRequest 155 99200 0 99200 0 0 1
+33.262 us/op
+                 gc.alloc.rate:      797.765 MB/sec
+                 gc.alloc.rate.norm: 27840.591 B/op
+                 gc.count:           1.000 counts
+                 gc.time:            1.000 ms
+
+Iteration   8: COUNTERS changeRequest 156 99840 0 99840 0 0 1
+32.923 us/op
+                 gc.alloc.rate:      800.956 MB/sec
+                 gc.alloc.rate.norm: 27850.042 B/op
+                 gc.count:           1.000 counts
+                 gc.time:            1.000 ms
+
+
+
+Result "bench.Frames.frame":
+  32.888 ±(99.9%) 0.502 us/op [Average]
+  (min, avg, max) = (32.594, 32.888, 33.262), stdev = 0.263
+  CI (99.9%): [32.386, 33.390] (assumes normal distribution)
+
+Secondary result "bench.Frames.frame:gc.alloc.rate":
+  806.194 ±(99.9%) 12.863 MB/sec [Average]
+  (min, avg, max) = (797.765, 806.194, 814.036), stdev = 6.727
+  CI (99.9%): [793.331, 819.056] (assumes normal distribution)
+
+Secondary result "bench.Frames.frame:gc.alloc.rate.norm":
+  27841.771 ±(99.9%) 6.390 B/op [Average]
+  (min, avg, max) = (27840.580, 27841.771, 27850.042), stdev = 3.342
+  CI (99.9%): [27835.380, 27848.161] (assumes normal distribution)
+
+Secondary result "bench.Frames.frame:gc.count":
+  9.000 ±(99.9%) 0.001 counts [Sum]
+  (min, avg, max) = (1.000, 1.125, 2.000), stdev = 0.354
+  CI (99.9%): [9.000, 9.000] (assumes normal distribution)
+
+Secondary result "bench.Frames.frame:gc.time":
+  10.000 ±(99.9%) 0.001 ms [Sum]
+  (min, avg, max) = (1.000, 1.250, 2.000), stdev = 0.463
+  CI (99.9%): [10.000, 10.000] (assumes normal distribution)
+
+
+# Run complete. Total time: 00:00:06
+
+REMEMBER: The numbers below are just data. To gain reusable insights, you need to follow up on
+why the numbers are the way they are. Use profilers (see -prof, -lprof), design factorial
+experiments, perform baseline and negative tests that provide experimental control, make sure
+the benchmarking environment is safe on JVM/OS/HW level, ask for reviews from the domain experts.
+Do not assume the numbers tell you what you want them to tell.
+
+NOTE: Current JVM experimentally supports Compiler Blackholes, and they are in use. Please exercise
+extra caution when trusting the results, look into the generated code to check the benchmark still
+works, and factor in a small probability of new VM bugs. Additionally, while comparisons between
+different JVMs are already problematic, the performance difference caused by different Blackhole
+modes can be very significant. Please make sure you use the consistent Blackhole mode for comparisons.
+
+Benchmark                           (scenario)  Mode  Cnt      Score    Error   Units
+Frames.frame                     changeRequest  avgt    8     32.888 ±  0.502   us/op
+Frames.frame:gc.alloc.rate       changeRequest  avgt    8    806.194 ± 12.863  MB/sec
+Frames.frame:gc.alloc.rate.norm  changeRequest  avgt    8  27841.771 ±  6.390    B/op
+Frames.frame:gc.count            changeRequest  avgt    8      9.000           counts
+Frames.frame:gc.time             changeRequest  avgt    8     10.000               ms
+
+Benchmark result is saved to ui/01-changeRequest-base.json
