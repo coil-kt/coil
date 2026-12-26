@@ -2,6 +2,7 @@ package coil3.gif
 
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshots.SnapshotStateObserver
+import coil3.Bitmap
 import coil3.BitmapImage
 import coil3.ImageLoader
 import coil3.decode.DataSource
@@ -12,7 +13,10 @@ import coil3.gif.AnimatedImageDecoderUtils.ENCODED_LOOP_COUNT
 import coil3.gif.AnimatedImageDecoderUtils.REPEAT_INFINITE
 import coil3.request.ImageRequest
 import coil3.request.Options
+import coil3.request.SuccessResult
+import coil3.request.allowConversionToBitmap
 import coil3.request.maxBitmapSize
+import coil3.request.transformations
 import coil3.size.Precision
 import coil3.size.Scale
 import coil3.size.Size
@@ -22,6 +26,7 @@ import coil3.test.utils.context
 import coil3.test.utils.decodeBitmapResource
 import coil3.test.utils.isSimilarTo
 import coil3.toBitmap
+import coil3.transform.Transformation
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -106,6 +111,22 @@ class AnimatedSkiaImageDecoderTest {
     }
 
     @Test
+    fun bitmapTransformationUsesFirstFrameOnlyWhenConversionIsAllowed() = runTest {
+        val request = ImageRequest.Builder(context)
+            .data(animatedGifBytes())
+            .memoryCacheKey("animated.gif")
+            .transformations(IdentityTransformation)
+            .build()
+        val result = assertIs<SuccessResult>(imageLoader.execute(request))
+        val bitmap = assertIs<BitmapImage>(result.image).bitmap
+        decodeBitmapResource("frame1.png").use { bitmap.assertIsSimilarTo(it) }
+
+        val animated = request.newBuilder().allowConversionToBitmap(false).build()
+        val animatedResult = assertIs<SuccessResult>(imageLoader.execute(animated))
+        assertIs<AnimatedSkiaImage>(animatedResult.image).close()
+    }
+
+    @Test
     fun singleFrameGifDecodesToBitmapImage() = runTest {
         val result = decode(
             result = staticGifSource(),
@@ -137,6 +158,38 @@ class AnimatedSkiaImageDecoderTest {
             assertEquals(1, image.width)
             assertEquals(1, image.height)
             assertTrue(result.isSampled)
+        }
+    }
+
+    @Test
+    fun singleFrameGifTransformationsDoNotShareCachedPixels() = runTest {
+        val request = ImageRequest.Builder(context)
+            .data(STATIC_GIF.toByteArray())
+            .memoryCacheKey("single-frame.gif")
+            .build()
+        val original = assertIs<SuccessResult>(imageLoader.execute(request))
+        assertNotNull(original.memoryCacheKey)
+
+        assertAnimatedTransformationColors(request)
+        assertAnimatedTransformationColors(
+            request.newBuilder().transformations(IdentityTransformation).build(),
+        )
+
+        val cached = assertIs<SuccessResult>(imageLoader.execute(request))
+        assertEquals(DataSource.MEMORY_CACHE, cached.dataSource)
+        assertEquals(original.image, cached.image)
+    }
+
+    private suspend fun assertAnimatedTransformationColors(request: ImageRequest) {
+        for (color in listOf(Color.RED, Color.BLUE)) {
+            val transformed = request.newBuilder()
+                .animatedTransformation { canvas ->
+                    canvas.clear(color)
+                    PixelOpacity.OPAQUE
+                }
+                .build()
+            val result = assertIs<SuccessResult>(imageLoader.execute(transformed))
+            assertEquals(color, assertIs<BitmapImage>(result.image).bitmap.getColor(0, 0))
         }
     }
 
@@ -1039,6 +1092,14 @@ class AnimatedSkiaImageDecoderTest {
         }
         return cumulativeFrameDurationsMillis[index] - previousDuration
     }
+
+    private object IdentityTransformation : Transformation() {
+        override val cacheKey = "identity"
+        override suspend fun transform(input: Bitmap, size: Size) = input
+    }
+
+    private fun animatedGifBytes() =
+        FileSystem.RESOURCES.read("animated_infinite.gif".toPath()) { readByteArray() }
 
     private fun resourceSource(resource: String): SourceFetchResult {
         return FileSystem.RESOURCES.source(resource.toPath()).buffer().asSourceResult()

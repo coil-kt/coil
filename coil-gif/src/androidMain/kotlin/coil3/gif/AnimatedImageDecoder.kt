@@ -96,8 +96,13 @@ class AnimatedImageDecoder(
                 }
             }
         }
+        val result = wrapDrawable(drawable)
         return DecodeResult(
-            image = wrapDrawable(drawable).asImage(),
+            image = if (options.animatedTransformation == null) {
+                result.asImage()
+            } else {
+                result.asImage(shareable = false)
+            },
             isSampled = isSampled,
         )
     }
