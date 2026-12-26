@@ -1,13 +1,13 @@
-![Spole](logo.svg)
+![Coil](logo.svg)
 
-Ett bildbibliotek för [Android](https://www.android.com/) och [Compose Multiplatform](https://www.jetbrains.com/lp/compose-multiplatform/). Spolen är:
+Ett bildbibliotek för [Android](https://www.android.com/) och [Compose Multiplatform](https://www.jetbrains.com/lp/compose-multiplatform/). Coil är:
 
 - **Snabb**: Coil utför ett antal optimeringar inklusive minne och diskcache, nedsampling av bilden, automatisk paus/avbryt förfrågningar och mer.
-- **Lättvikt**: Spolen beror bara på Kotlin, Coroutines och Okio och fungerar sömlöst med Googles R8-kodkrympare.
+- **Lättvikt**: Coil beror bara på Kotlin, Coroutines och Okio och fungerar sömlöst med Googles R8-kodkrympare.
 - **Lätt att använda**: Coils API utnyttjar Kotlins språkfunktioner för enkelhet och minimal konstruktion.
 - **Modern**: Coil är Kotlin-först och samverkar med moderna bibliotek inklusive Compose, Coroutines, Okio, OkHttp och Ktor.
 
-Spole är en akronym för: **Co**rutin **I**bild **L**loader.
+Coil är en akronym för: **Co**routine **I**mage **L**oader.
 
 ## Snabbstart
 
