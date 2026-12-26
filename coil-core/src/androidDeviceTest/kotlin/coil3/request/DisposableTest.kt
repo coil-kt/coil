@@ -2,12 +2,16 @@ package coil3.request
 
 import android.content.ContentResolver.SCHEME_FILE
 import android.graphics.Bitmap
+import android.graphics.drawable.ColorDrawable
+import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleRegistry
 import androidx.test.ext.junit.rules.activityScenarioRule
 import coil3.Image
 import coil3.ImageLoader
 import coil3.size.Size
+import coil3.size.SizeResolver
 import coil3.test.utils.ViewTestActivity
 import coil3.test.utils.activity
 import coil3.test.utils.context
@@ -15,10 +19,13 @@ import coil3.test.utils.runTestMain
 import coil3.transform.Transformation
 import coil3.util.ASSET_FILE_PATH_ROOT
 import coil3.util.CoilUtils
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import org.junit.After
@@ -166,6 +173,31 @@ class DisposableTest {
         disposable2.dispose()
         assertTrue(disposable1.isDisposed)
         assertTrue(disposable2.isDisposed)
+    }
+
+    @Test
+    fun viewTargetDisposable_nullDataCancelsPreviousRequest() = runTestMain {
+        val activity = activityRule.scenario.activity
+        val imageView = activity.imageView
+        val request = ImageRequest.Builder(context).target(imageView)
+        val first = imageLoader.enqueue(
+            request.data("first").size(SizeResolver { awaitCancellation() }).build(),
+        )
+        assertTrue(first.job.isActive)
+
+        val lifecycle = LifecycleRegistry(activity)
+        val fallback = ColorDrawable()
+        imageLoader.enqueue(request.data(null).lifecycle(lifecycle).fallback(fallback).build())
+        assertTrue(first.job.isCancelled)
+        assertSame(fallback, imageView.drawable)
+        assertEquals(0, lifecycle.observerCount)
+
+        val replacement = ColorDrawable()
+        imageView.setImageDrawable(replacement)
+        val parent = imageView.parent as ViewGroup
+        parent.removeView(imageView)
+        parent.addView(imageView)
+        assertSame(replacement, imageView.drawable)
     }
 
     @Test
