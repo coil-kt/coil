@@ -45,6 +45,17 @@ kotlin {
                 implementation(skikoAwtRuntimeDependency())
             }
         }
+        getByName("jvmTest").resources.apply {
+            srcDir(project(":internal:test-utils").projectDir.resolve("src/androidMain/assets"))
+            include(
+                "animated_3loops.gif",
+                "animated_infinite.gif",
+                "animated.webp",
+                "frame*.png",
+                "no_frame_delay.gif",
+                "static.webp",
+            )
+        }
         getByName("androidHostTest") {
             dependencies {
                 implementation(projects.internal.testUtils)
