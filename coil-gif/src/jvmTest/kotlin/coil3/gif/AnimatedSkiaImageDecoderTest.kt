@@ -25,6 +25,7 @@ import coil3.toBitmap
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -34,10 +35,14 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import okio.Buffer
 import okio.BufferedSource
 import okio.ByteString.Companion.decodeHex
@@ -46,6 +51,7 @@ import okio.Path.Companion.toPath
 import okio.buffer
 import okio.fakefilesystem.FakeFileSystem
 import org.jetbrains.skia.Codec
+import org.jetbrains.skia.Color
 import org.jetbrains.skia.Data
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -131,6 +137,27 @@ class AnimatedSkiaImageDecoderTest {
             assertEquals(1, image.width)
             assertEquals(1, image.height)
             assertTrue(result.isSampled)
+        }
+    }
+
+    @Test
+    fun singleFrameGifTransformationCanAddTransparency() = runTest {
+        val extras = ImageRequest.Builder(context)
+            .animatedTransformation { canvas ->
+                canvas.clear(Color.TRANSPARENT)
+                PixelOpacity.TRANSLUCENT
+            }
+            .build()
+            .extras
+        val result = decode(
+            result = staticGifSource(),
+            timeSource = FakeTimeSource(),
+            options = Options(context, extras = extras),
+        )
+
+        val image = assertIs<BitmapImage>(result.image)
+        image.bitmap.use { bitmap ->
+            assertEquals(Color.TRANSPARENT, bitmap.getColor(0, 0))
         }
     }
 
@@ -238,6 +265,39 @@ class AnimatedSkiaImageDecoderTest {
         } finally {
             observer.stop()
             observer.clear()
+        }
+    }
+
+    @Test
+    fun stopDuringJobDispatchCancelsPendingWork() = runTest {
+        for (bufferedFramesCount in 1..2) {
+            val delegate = StandardTestDispatcher(testScheduler)
+            var onDispatch: ((CoroutineContext) -> Unit)? = null
+            val dispatcher = object : CoroutineDispatcher() {
+                override fun dispatch(context: CoroutineContext, block: Runnable) {
+                    onDispatch?.invoke(context)
+                    delegate.dispatch(context, block)
+                }
+            }
+            val timeSource = FakeTimeSource()
+            val result = withContext(dispatcher) {
+                decode("animated_infinite.gif", timeSource, bufferedFramesCount)
+            }
+            val image = assertIs<AnimatedSkiaImage>(result.image)
+            image.toBitmap().close()
+            timeSource.advanceBy(400.milliseconds)
+
+            val dispatchedJobs = mutableListOf<Job>()
+            onDispatch = { context ->
+                dispatchedJobs += assertNotNull(context[Job])
+                image.stop()
+            }
+
+            image.toBitmap().close()
+            assertFalse(image.isRunning())
+            // Stop during invalidation dispatch (one buffered frame) or prefetch dispatch (two).
+            // It must cancel the dispatched job and prevent any subsequent job from being launched.
+            assertTrue(dispatchedJobs.single().isCancelled)
         }
     }
 
@@ -410,6 +470,86 @@ class AnimatedSkiaImageDecoderTest {
     }
 
     @Test
+    fun finiteAnimationDoesNotPrefetchPastLastIteration() = runTest {
+        for (repeatCount in 0..1) {
+            val timeSource = FakeTimeSource()
+            var decodedFrames = 0
+            val extras = ImageRequest.Builder(context)
+                .repeatCount(repeatCount)
+                .animatedTransformation {
+                    decodedFrames++
+                    PixelOpacity.UNCHANGED
+                }
+                .build()
+                .extras
+            val result = decode(
+                resource = "animated_infinite.gif",
+                timeSource = timeSource,
+                options = Options(context, extras = extras),
+            )
+
+            repeat(repeatCount + 1) {
+                for (frame in 1..5) {
+                    assertFrameIsSimilar(result, frame)
+                    runCurrent()
+                    timeSource.advanceBy(400.milliseconds)
+                }
+            }
+            assertEquals(5 * (repeatCount + 1), decodedFrames)
+            assertFrameIsSimilar(result, frame = 5)
+            assertFalse(assertIs<AnimatedSkiaImage>(result.image).isRunning())
+        }
+    }
+
+    @Test
+    fun lastIterationCancelsQueuedPrefetchFromPreviousIteration() = runTest {
+        val timeSource = FakeTimeSource()
+        var decodedFrames = 0
+        val options = Options(
+            context = context,
+            extras = ImageRequest.Builder(context)
+                .repeatCount(1)
+                .animatedTransformation {
+                    decodedFrames++
+                    PixelOpacity.UNCHANGED
+                }
+                .build().extras,
+        )
+        val result = decode("animated_infinite.gif", timeSource, options = options)
+        result.image.toBitmap().close()
+        timeSource.advanceBy(400.milliseconds)
+        result.image.toBitmap().close()
+        runCurrent()
+        timeSource.advanceBy(1200.milliseconds)
+        result.image.toBitmap().close()
+        // Before the queued prefetch can run, skip to the last frame of the final iteration.
+        timeSource.advanceBy(2.seconds)
+        result.image.toBitmap().close()
+        runCurrent()
+        assertEquals(4, decodedFrames)
+    }
+
+    @Test
+    fun frameBufferRemainsBoundedAcrossManyIterations() = runTest {
+        for (bufferedFramesCount in listOf(2, 3, 6)) {
+            val timeSource = FakeTimeSource()
+            val result = decode("animated_infinite.gif", timeSource, bufferedFramesCount)
+            val image = assertIs<AnimatedSkiaImage>(result.image)
+            val bufferSize = minOf(bufferedFramesCount, 5)
+            assertEquals(bufferSize, image.bufferedFrameCount)
+
+            repeat(4) {
+                for (frame in 1..5) {
+                    assertFrameIsSimilar(result, frame)
+                    runCurrent()
+                    assertEquals(bufferSize, image.bufferedFrameCount)
+                    timeSource.advanceBy(400.milliseconds)
+                }
+            }
+        }
+    }
+
+    @Test
     fun failedDrawFromPreviousPlaybackDoesNotStopRestartedAnimation() = runTest {
         val timeSource = FakeTimeSource()
         lateinit var image: AnimatedSkiaImage
@@ -439,6 +579,66 @@ class AnimatedSkiaImageDecoderTest {
         assertFrameIsSimilar(result, frame = 1)
         timeSource.advanceBy(400.milliseconds)
         assertFrameIsSimilar(result, frame = 2)
+    }
+
+    @Test
+    fun failureDuringCancelledPrefetchDoesNotPreventRestart() = runTest {
+        val timeSource = FakeTimeSource()
+        lateinit var image: AnimatedSkiaImage
+        var decodedFrames = 0
+        val extras = ImageRequest.Builder(context)
+            .animatedTransformation {
+                if (++decodedFrames == 3) {
+                    image.stop()
+                    error("The cancelled prefetch failed")
+                }
+                PixelOpacity.UNCHANGED
+            }
+            .build()
+            .extras
+        val result = decode(
+            resource = "animated_infinite.gif",
+            timeSource = timeSource,
+            options = Options(context, extras = extras),
+        )
+        image = assertIs<AnimatedSkiaImage>(result.image)
+        assertFrameIsSimilar(result, frame = 1)
+        timeSource.advanceBy(400.milliseconds)
+        assertFrameIsSimilar(result, frame = 2)
+        runCurrent()
+        assertFalse(image.isRunning())
+        assertFrameIsSimilar(result, frame = 2)
+        image.start()
+        assertFrameIsSimilar(result, frame = 1)
+        assertTrue(image.isRunning())
+    }
+
+    @Test
+    fun prefetchStopsAfterFillingTheWindowWhenDrawsStop() = runTest {
+        val timeSource = FakeTimeSource()
+        var decodedFrames = 0
+        val extras = ImageRequest.Builder(context)
+            .animatedTransformation {
+                decodedFrames++
+                PixelOpacity.UNCHANGED
+            }
+            .build()
+            .extras
+        val result = decode(
+            resource = "animated_infinite.gif",
+            timeSource = timeSource,
+            bufferedFramesCount = 3,
+            options = Options(context, extras = extras),
+        )
+        assertFrameIsSimilar(result, frame = 1)
+        timeSource.advanceBy(400.milliseconds)
+        assertFrameIsSimilar(result, frame = 2)
+        runCurrent()
+        assertEquals(4, decodedFrames)
+
+        timeSource.advanceBy(10.seconds)
+        advanceTimeBy(10.seconds)
+        assertEquals(4, decodedFrames)
     }
 
     @Test
@@ -671,6 +871,87 @@ class AnimatedSkiaImageDecoderTest {
         result.image.toBitmap().close()
         runCurrent()
         assertEquals(0, image.bufferedFrameCount)
+    }
+
+    @Test
+    fun animatedTransformationIsAppliedToFramePixels() = runTest {
+        val extras = ImageRequest.Builder(context)
+            .animatedTransformation { canvas ->
+                canvas.clear(Color.RED)
+                PixelOpacity.OPAQUE
+            }
+            .build()
+            .extras
+        val result = decode(
+            resource = "animated_infinite.gif",
+            timeSource = FakeTimeSource(),
+            options = Options(context, extras = extras),
+        )
+
+        result.image.toBitmap().use { bitmap ->
+            assertEquals(Color.RED, bitmap.getColor(bitmap.width / 2, bitmap.height / 2))
+        }
+    }
+
+    @Test
+    fun animatedTransformationCanAddTransparencyToEveryFrame() = runTest {
+        val timeSource = FakeTimeSource()
+        val extras = ImageRequest.Builder(context)
+            .animatedTransformation { canvas ->
+                canvas.clear(Color.TRANSPARENT)
+                PixelOpacity.TRANSLUCENT
+            }
+            .build()
+            .extras
+        val result = decode(
+            resource = "animated_infinite.gif",
+            timeSource = timeSource,
+            options = Options(context, extras = extras),
+        )
+        val image = assertIs<AnimatedSkiaImage>(result.image)
+
+        repeat(2) {
+            result.image.toBitmap().use { bitmap ->
+                assertEquals(Color.TRANSPARENT, bitmap.getColor(bitmap.width / 2, bitmap.height / 2))
+            }
+            timeSource.advanceBy(image.frameDurationMillis(0).milliseconds)
+        }
+    }
+
+    @Test
+    fun animatedTransformationCanChangeOpacityWhenBitmapsAreReused() = runTest {
+        val timeSource = FakeTimeSource()
+        val colors = listOf(Color.RED, Color.BLUE, Color.TRANSPARENT, 0x8000FF00.toInt(), Color.RED)
+        var decodedFrames = 0
+        val extras = ImageRequest.Builder(context)
+            .animatedTransformation { canvas ->
+                val color = colors[decodedFrames++ % colors.size]
+                canvas.clear(color)
+                if (color ushr 24 == 255) PixelOpacity.OPAQUE else PixelOpacity.TRANSLUCENT
+            }
+            .build()
+            .extras
+        val result = decode(
+            resource = "animated_infinite.gif",
+            timeSource = timeSource,
+            options = Options(
+                context = context,
+                size = Size(320, 320),
+                precision = Precision.EXACT,
+                extras = extras,
+            ),
+        )
+        val image = assertIs<AnimatedSkiaImage>(result.image)
+
+        repeat(2) {
+            colors.forEachIndexed { index, color ->
+                image.toBitmap().use { bitmap ->
+                    assertEquals(color, bitmap.getColor(bitmap.width / 2, bitmap.height / 2))
+                }
+                runCurrent()
+                timeSource.advanceBy(image.frameDurationMillis(index).milliseconds)
+            }
+        }
     }
 
     @Test

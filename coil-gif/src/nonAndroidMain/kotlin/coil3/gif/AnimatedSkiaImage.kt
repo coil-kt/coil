@@ -7,9 +7,13 @@ import coil3.Canvas
 import coil3.Image
 import coil3.gif.AnimatedImageDecoderUtils.ENCODED_LOOP_COUNT
 import coil3.gif.AnimatedImageDecoderUtils.REPEAT_INFINITE
+import coil3.gif.internal.FrameBitmapPool
 import coil3.gif.internal.WorkingBitmaps
 import coil3.gif.internal.byteSize
 import coil3.gif.internal.safeFrameDuration
+import coil3.util.IntPair
+import coil3.util.component1
+import coil3.util.component2
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -20,7 +24,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import org.jetbrains.skia.AnimationDisposalMode
 import org.jetbrains.skia.Codec
@@ -102,21 +110,42 @@ class AnimatedSkiaImage internal constructor(
 
     // Register and cancel jobs under frameLock, but start them outside it so an inline dispatcher
     // cannot acquire decodeLock while holding frameLock.
+    private var prefetcher: FramePrefetcher? = null
     private var invalidationJob: Job? = null
     private var invalidationFrameIndex = NO_FRAME
     private var invalidationIteration = -1L
 
     // Allocate native pixel buffers after metadata and state so failures there cannot strand them.
     // The initialization block below owns cleanup if predecoding fails.
-    private val workingBitmaps = WorkingBitmaps(
-        decodeImageInfo = decodeImageInfo,
-        outputImageInfo = outputImageInfo,
-        animatedTransformation = animatedTransformation,
-    )
+    private val bitmapPool = if (bufferedFrames.size > 1) {
+        FrameBitmapPool(
+            imageInfo = outputImageInfo,
+            capacity = bufferedFrames.size,
+        )
+    } else {
+        null
+    }
+    private val workingBitmaps = try {
+        val needsWorkingOutput = bitmapPool == null || animatedTransformation != null
+        if (needsWorkingOutput || decodeImageInfo != outputImageInfo ||
+            requiredFrameIndices.any { it != NO_FRAME }
+        ) {
+            WorkingBitmaps(
+                decodeImageInfo = decodeImageInfo,
+                outputImageInfo = if (needsWorkingOutput) outputImageInfo else decodeImageInfo,
+                animatedTransformation = animatedTransformation,
+            )
+        } else {
+            null
+        }
+    } catch (throwable: Throwable) {
+        bitmapPool?.close()
+        throw throwable
+    }
     override val size = encodedDataSize +
         (frameCount.toLong() * (Int.SIZE_BYTES + 1 + Long.SIZE_BYTES)) +
-        workingBitmaps.decode.imageInfo.byteSize() +
-        (workingBitmaps.output?.imageInfo?.byteSize() ?: 0L) +
+        (workingBitmaps?.decode?.imageInfo?.byteSize() ?: 0L) +
+        (workingBitmaps?.output?.imageInfo?.byteSize() ?: 0L) +
         (bufferedFrames.size * outputImageInfo.byteSize())
 
     init {
@@ -242,9 +271,13 @@ class AnimatedSkiaImage internal constructor(
 
     private fun closeBitmaps() {
         try {
-            bufferedFrames.forEach { it?.image?.close() }
+            if (bitmapPool != null) {
+                bitmapPool.close()
+            } else {
+                bufferedFrames.forEach { it?.image?.close() }
+            }
         } finally {
-            workingBitmaps.close()
+            workingBitmaps?.close()
         }
     }
 
@@ -286,6 +319,7 @@ class AnimatedSkiaImage internal constructor(
 
         val frameIndex = frameIndexAt(elapsedTimeMs)
         if (!canvas.drawFrame(frameIndex, startTime)) return
+        prefetchFrames(frameIndex, iteration, startTime)
         scheduleInvalidation(frameIndex, iteration, startTime)
     }
 
@@ -347,6 +381,8 @@ class AnimatedSkiaImage internal constructor(
     }
 
     private fun cancelAnimationJobsLocked() {
+        prefetcher?.job?.cancel()
+        prefetcher = null
         invalidationJob?.cancel()
         invalidationJob = null
     }
@@ -400,6 +436,32 @@ class AnimatedSkiaImage internal constructor(
         }
     }
 
+    private fun prefetchFrames(frameIndex: Int, iteration: Long, startTime: TimeMark) {
+        if (bufferedFrames.size == 1 || bufferedFrames.size == frameCount) return
+
+        val count = if (maxIterationCount > 0L && iteration == maxIterationCount - 1L) {
+            minOf(bufferedFrames.size, frameCount - frameIndex)
+        } else {
+            bufferedFrames.size
+        }
+        val prefetcher = synchronized(frameLock) {
+            if (!animationState.isRunning || animationStartTime !== startTime) return
+            val window = if (count > 1 && !isBufferWindowCompleteLocked(frameIndex, count)) {
+                IntPair(frameIndex, count)
+            } else {
+                EMPTY_PREFETCH_WINDOW
+            }
+            if ((this.prefetcher?.window ?: EMPTY_PREFETCH_WINDOW) == window) return
+            val prefetcher = this.prefetcher ?: FramePrefetcher(startTime).also {
+                this.prefetcher = it
+            }
+            prefetcher.window = window
+            prefetcher
+        }
+        prefetcher.wakeups.tryEmit(Unit)
+        prefetcher.job.start()
+    }
+
     private fun scheduleInvalidation(frameIndex: Int, iteration: Long, startTime: TimeMark) {
         val job = synchronized(frameLock) {
             if (!animationState.isRunning || animationStartTime !== startTime) return
@@ -434,6 +496,12 @@ class AnimatedSkiaImage internal constructor(
         job.start()
     }
 
+    private fun isBufferWindowCompleteLocked(frameIndex: Int, count: Int): Boolean {
+        return bufferedFrames.count {
+            it != null && isInBufferWindow(it.index, frameIndex, count)
+        } == count
+    }
+
     private fun ensureFrame(frameIndex: Int, startTime: TimeMark? = null) {
         try {
             synchronized(frameLock) {
@@ -441,21 +509,39 @@ class AnimatedSkiaImage internal constructor(
             }
 
             synchronized(decodeLock) {
-                synchronized(frameLock) {
+                val slot = synchronized(frameLock) {
                     if (!shouldDecodeFrameLocked(frameIndex, startTime)) return
+                    reserveDecodeSlotLocked()
                 }
 
-                val decodedImage = decodeFrame(frameIndex)
-                val replacedFrame = synchronized(frameLock) {
-                    if (canDecodeFramesLocked(startTime) &&
-                        isInBufferWindow(frameIndex, bufferWindowStart)
-                    ) {
-                        addBufferedFrameLocked(Frame(frameIndex, decodedImage))
-                    } else {
-                        Frame(frameIndex, decodedImage)
+                var image: SkiaImage? = null
+                var isRetained = false
+                try {
+                    val decodedImage = decodeFrame(frameIndex, slot)
+                    image = decodedImage
+                    val replacedFrame = synchronized(frameLock) {
+                        if (canDecodeFramesLocked(startTime) &&
+                            isInBufferWindow(frameIndex, bufferWindowStart)
+                        ) {
+                            val replacedFrame = addBufferedFrameLocked(
+                                Frame(frameIndex, decodedImage, slot),
+                            )
+                            isRetained = true
+                            replacedFrame
+                        } else {
+                            null
+                        }
+                    }
+                    if (slot == null) replacedFrame?.image?.close()
+                } finally {
+                    if (!isRetained) {
+                        if (slot == null) {
+                            image?.close()
+                        } else {
+                            synchronized(frameLock) { checkNotNull(bitmapPool).recycle(slot) }
+                        }
                     }
                 }
-                replacedFrame?.image?.close()
             }
         } catch (exception: CancellationException) {
             throw exception
@@ -476,17 +562,32 @@ class AnimatedSkiaImage internal constructor(
             isInBufferWindow(frameIndex, bufferWindowStart)
     }
 
-    private fun addBufferedFrameLocked(frame: Frame): Frame? {
-        val replaced = if (bufferedFrames.all { it != null }) {
-            val index = bufferedFrames.indexOfFirst {
-                it != null && !isInBufferWindow(it.index, bufferWindowStart)
-            }
-            removeBufferedFrameLocked(index)
-        } else {
-            null
+    private fun reserveDecodeSlotLocked(): FrameBitmapPool.Slot? {
+        val pool = bitmapPool ?: return null
+        pool.take()?.let { return it }
+
+        // Remove the frame before overwriting its pixels. Keep the last draw available if decoding
+        // fails, and prefer evicting frames outside the new prefetch window.
+        val index = bufferedFrames.indexOfFirst { frame ->
+            frame != null && frame.index != lastDrawnFrameIndex &&
+                !isInBufferWindow(frame.index, bufferWindowStart)
+        }.takeIf { it >= 0 } ?: bufferedFrames.indexOfFirst { frame ->
+            frame != null && frame.index != lastDrawnFrameIndex
         }
+        return checkNotNull(removeBufferedFrameLocked(index)?.slot)
+    }
+
+    private fun addBufferedFrameLocked(frame: Frame): Frame? {
+        if (frame.slot == null) {
+            // Single-frame buffering keeps the previous frame until decoding succeeds.
+            val previous = bufferedFrames[0]
+            bufferedFrames[0] = frame
+            return previous
+        }
+
+        // reserveDecodeSlotLocked already made room for the pooled frame.
         bufferedFrames[bufferedFrames.indexOfFirst { it == null }] = frame
-        return replaced
+        return null
     }
 
     private fun removeBufferedFrameLocked(index: Int): Frame? {
@@ -499,15 +600,20 @@ class AnimatedSkiaImage internal constructor(
         return frame
     }
 
-    private fun decodeFrame(frameIndex: Int): SkiaImage {
+    private fun decodeFrame(frameIndex: Int, slot: FrameBitmapPool.Slot?): SkiaImage {
         codec.readPixels(
-            bitmap = workingBitmaps.decode,
+            bitmap = workingBitmaps?.decode ?: checkNotNull(slot).bitmap,
             frame = frameIndex,
             priorFrame = priorFrameFor(frameIndex),
         )
         lastDecodedFrameIndex = frameIndex
 
-        return SkiaImage.makeFromBitmap(workingBitmaps.prepareOutput())
+        val output = workingBitmaps?.prepareOutput()
+        return if (slot == null) {
+            SkiaImage.makeFromBitmap(checkNotNull(output))
+        } else {
+            slot.publish(output)
+        }
     }
 
     private fun priorFrameFor(frameIndex: Int): Int {
@@ -534,6 +640,10 @@ class AnimatedSkiaImage internal constructor(
         return distance < count
     }
 
+    private fun nextFrameIndex(frameIndex: Int, offset: Int): Int {
+        return ((frameIndex.toLong() + offset) % frameCount).toInt()
+    }
+
     private fun findBufferedFrameLocked(frameIndex: Int): Frame? {
         return bufferedFrames.firstOrNull { it?.index == frameIndex }
     }
@@ -544,6 +654,34 @@ class AnimatedSkiaImage internal constructor(
 
     private fun lastBufferedFrameLocked(): Frame? {
         return bufferedFrames.lastOrNull { it != null }
+    }
+
+    private inner class FramePrefetcher(startTime: TimeMark) {
+
+        // A wakeup reads the latest window under frameLock, even when draws signal out of order.
+        val wakeups = MutableSharedFlow<Unit>(
+            replay = 1,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
+        var window = EMPTY_PREFETCH_WINDOW
+
+        val job = coroutineScope.launch(start = CoroutineStart.LAZY) {
+            wakeups.collect {
+                val request = synchronized(frameLock) { window }
+                val (frameIndex, count) = request
+                for (offset in 1 until count) {
+                    currentCoroutineContext().ensureActive()
+                    if (synchronized(frameLock) { window != request }) return@collect
+                    try {
+                        ensureFrame(nextFrameIndex(frameIndex, offset), startTime)
+                    } catch (exception: CancellationException) {
+                        throw exception
+                    } catch (_: Exception) {
+                        return@collect
+                    }
+                }
+            }
+        }
     }
 
     private enum class AnimationState(
@@ -561,7 +699,9 @@ class AnimatedSkiaImage internal constructor(
     private class Frame(
         val index: Int,
         val image: SkiaImage,
+        val slot: FrameBitmapPool.Slot?,
     )
 }
 
 private const val NO_FRAME = -1
+private val EMPTY_PREFETCH_WINDOW = IntPair(NO_FRAME, 0)
