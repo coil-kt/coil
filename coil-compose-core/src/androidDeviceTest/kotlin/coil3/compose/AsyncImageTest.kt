@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +38,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.Dp
@@ -942,6 +944,48 @@ class AsyncImageTest {
             .assertIsSimilarTo(R.drawable.sample)
     }
 
+    /** Regression test: https://github.com/coil-kt/coil/issues/3260 */
+    @Test
+    fun intrinsicSizeMaxRow_doesNotClipSiblingContent() {
+        composeTestRule.setContent {
+            Row(
+                modifier = Modifier
+                    .height(IntrinsicSize.Max)
+                    .fillMaxWidth()
+                    .testTag(Row),
+            ) {
+                Column {
+                    AsyncImage(
+                        model = "https://example.com/image",
+                        contentDescription = null,
+                        imageLoader = imageLoader,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(Image),
+                    )
+                    BasicText(
+                        text = "This text should be visible!",
+                        modifier = Modifier.testTag(Text),
+                    )
+                }
+            }
+        }
+
+        waitForRequestComplete()
+
+        // The image must not consume the Row's entire height. The text below the image
+        // must be placed inside the Row's bounds.
+        composeTestRule.onNodeWithTag(Text).assertIsDisplayed()
+        val rowBounds = composeTestRule.onNodeWithTag(Row).getUnclippedBoundsInRoot()
+        val textBounds = composeTestRule.onNodeWithTag(Text).getUnclippedBoundsInRoot()
+        assertTrue(
+            textBounds.bottom <= rowBounds.bottom,
+            "Expected the sibling content to be placed inside the Row bounds: " +
+                "textBounds=$textBounds, rowBounds=$rowBounds",
+        )
+    }
+
     @Test
     fun unchangedPlaceholderAndCallbackDoNotRedraw() {
         val requests = List(2) { index ->
@@ -1250,6 +1294,8 @@ class AsyncImageTest {
         private const val Error = "error"
         private const val Success = "success"
         private const val Content = "content"
+        private const val Row = "row"
+        private const val Text = "text"
         private const val SampleWidth = 1024
         private const val SampleHeight = 1326
     }
