@@ -50,7 +50,7 @@ class NetworkHeaders private constructor(
         }
 
         fun build(): NetworkHeaders {
-            return NetworkHeaders(data.toMap())
+            return NetworkHeaders(data.mapValues { it.value.toList() })
         }
     }
 
