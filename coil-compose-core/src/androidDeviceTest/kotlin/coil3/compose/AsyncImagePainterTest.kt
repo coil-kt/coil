@@ -19,6 +19,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.geometry.isUnspecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
@@ -60,6 +62,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -452,6 +455,31 @@ class AsyncImagePainterTest {
             .assertWidthIsAtLeast(1.dp)
             .assertHeightIsEqualTo(200.dp)
             .assertIsDisplayed()
+    }
+
+    /** Regression test: https://github.com/coil-kt/coil/issues/3758 */
+    @Test
+    fun reset_clearsStateAndReleasesImage() {
+        lateinit var painter: AsyncImagePainter
+
+        composeTestRule.setContent {
+            painter = rememberAsyncImagePainter(
+                model = "https://example.com/image",
+                imageLoader = imageLoader,
+            )
+        }
+
+        waitForRequestComplete()
+
+        composeTestRule.runOnIdle {
+            assertIs<State.Success>(painter.state.value)
+            assertTrue(painter.intrinsicSize.isSpecified)
+
+            painter.reset()
+
+            assertIs<State.Empty>(painter.state.value)
+            assertTrue(painter.intrinsicSize.isUnspecified)
+        }
     }
 
     @Test
