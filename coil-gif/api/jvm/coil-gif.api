@@ -4,6 +4,18 @@ public final class coil3/gif/AnimatedImageDecoderUtils {
 	public static final field REPEAT_INFINITE I
 }
 
+public final class coil3/gif/AnimatedSkiaImage : coil3/Image, java/lang/AutoCloseable {
+	public fun close ()V
+	public fun draw (Lorg/jetbrains/skia/Canvas;)V
+	public fun getHeight ()I
+	public fun getShareable ()Z
+	public fun getSize ()J
+	public fun getWidth ()I
+	public final fun isRunning ()Z
+	public final fun start ()V
+	public final fun stop ()V
+}
+
 public abstract interface class coil3/gif/AnimatedTransformation {
 	public abstract fun transform (Lorg/jetbrains/skia/Canvas;)Lcoil3/gif/PixelOpacity;
 }

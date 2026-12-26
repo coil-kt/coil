@@ -27,6 +27,12 @@ kotlin {
                 implementation(libs.androidx.vectordrawable.animated)
             }
         }
+        named("nonAndroidMain") {
+            dependencies {
+                implementation(libs.skiko)
+                implementation(libs.compose.runtime)
+            }
+        }
         commonTest {
             dependencies {
                 implementation(projects.internal.testUtils)
