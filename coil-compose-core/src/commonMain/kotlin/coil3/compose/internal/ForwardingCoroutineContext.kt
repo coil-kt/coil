@@ -16,12 +16,12 @@ internal abstract class ForwardingCoroutineContext(
 
     override fun minusKey(key: CoroutineContext.Key<*>): CoroutineContext {
         val new = delegate.minusKey(key)
-        return newContext(this, new)
+        return if (new === delegate) this else newContext(this, new)
     }
 
     override operator fun plus(context: CoroutineContext): CoroutineContext {
         val new = delegate + context
-        return newContext(this, new)
+        return if (new === delegate) this else newContext(this, new)
     }
 
     override fun equals(other: Any?): Boolean {

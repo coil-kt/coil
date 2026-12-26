@@ -22,11 +22,15 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.BrushPainter
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -41,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toDrawable
 import coil3.Bitmap
 import coil3.BitmapImage
+import coil3.ColorImage
 import coil3.Extras
 import coil3.ImageLoader
 import coil3.asImage
@@ -935,6 +940,67 @@ class AsyncImageTest {
             .assertHeightIsEqualTo((scale * SampleHeight).toDp(), tolerance = 1.dp)
             .captureToImage()
             .assertIsSimilarTo(R.drawable.sample)
+    }
+
+    @Test
+    fun unchangedPlaceholderAndCallbackDoNotRedraw() {
+        val requests = List(2) { index ->
+            val key = "image$index"
+            imageLoader.memoryCache!![MemoryCache.Key(key)] = MemoryCache.Value(ColorImage())
+            ImageRequest.Builder(context)
+                .data(key)
+                .memoryCacheKey(key)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .build()
+        }
+        val placeholder = ColorPainter(Color.Gray)
+        var draws = 0
+        val modifier = Modifier
+            .size(48.dp)
+            .graphicsLayer()
+            .drawWithContent {
+                draws++
+                drawContent()
+            }
+        val successes = mutableListOf<Int>()
+        val imageIndex = mutableIntStateOf(0)
+        val unrelatedState = mutableIntStateOf(0)
+        var observedValue = -1
+
+        composeTestRule.setContent {
+            observedValue = unrelatedState.intValue
+            val index = imageIndex.intValue
+            AsyncImage(
+                model = requests[index],
+                contentDescription = null,
+                imageLoader = imageLoader,
+                modifier = modifier,
+                placeholder = placeholder,
+                onSuccess = { successes += index },
+            )
+        }
+
+        waitForRequestComplete()
+
+        val initialDraws = composeTestRule.runOnIdle {
+            assertTrue(draws > 0)
+            assertEquals(listOf(0), successes)
+            unrelatedState.intValue = 1
+            draws
+        }
+
+        composeTestRule.runOnIdle {
+            assertEquals(1, observedValue)
+            assertEquals(initialDraws, draws)
+            imageIndex.intValue = 1
+        }
+
+        waitForRequestComplete(finishedRequests = 2)
+
+        composeTestRule.runOnIdle {
+            assertTrue(draws > initialDraws)
+            assertEquals(listOf(0, 1), successes)
+        }
     }
 
     @Test

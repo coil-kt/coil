@@ -295,15 +295,15 @@ private fun contentOf(
     error: @Composable (SubcomposeAsyncImageScope.(State.Error) -> Unit)?,
 ): @Composable SubcomposeAsyncImageScope.() -> Unit {
     return if (loading != null || success != null || error != null) {
-        {
-            var draw = true
+        // Do not refactor this. It's written carefully to optimize Compose's generated code.
+        content@{
             when (val state = painter.state.collectAsState().value) {
-                is State.Loading -> if (loading != null) loading(state).also { draw = false }
-                is State.Success -> if (success != null) success(state).also { draw = false }
-                is State.Error -> if (error != null) error(state).also { draw = false }
+                is State.Loading -> if (loading != null) return@content loading(state)
+                is State.Success -> if (success != null) return@content success(state)
+                is State.Error -> if (error != null) return@content error(state)
                 is State.Empty -> {} // Skipped if rendering on the main thread.
             }
-            if (draw) SubcomposeAsyncImageContent()
+            SubcomposeAsyncImageContent()
         }
     } else {
         { SubcomposeAsyncImageContent() }

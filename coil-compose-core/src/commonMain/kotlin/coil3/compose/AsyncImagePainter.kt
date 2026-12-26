@@ -1,7 +1,6 @@
 package coil3.compose
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -70,7 +69,6 @@ import kotlinx.coroutines.flow.asStateFlow
  *  destination.
  */
 @Composable
-@NonRestartableComposable
 fun rememberAsyncImagePainter(
     model: Any?,
     imageLoader: ImageLoader,
@@ -108,7 +106,6 @@ fun rememberAsyncImagePainter(
  *  destination.
  */
 @Composable
-@NonRestartableComposable
 fun rememberAsyncImagePainter(
     model: Any?,
     imageLoader: ImageLoader,

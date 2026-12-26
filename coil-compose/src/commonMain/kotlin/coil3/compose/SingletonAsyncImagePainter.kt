@@ -2,7 +2,6 @@ package coil3.compose
 
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.drawscope.DrawScope.Companion.DefaultFilterQuality
 import androidx.compose.ui.graphics.painter.Painter
@@ -32,7 +31,6 @@ import coil3.request.ImageRequest
  *  destination.
  */
 @Composable
-@NonRestartableComposable
 fun rememberAsyncImagePainter(
     model: Any?,
     placeholder: Painter? = null,
@@ -73,7 +71,6 @@ fun rememberAsyncImagePainter(
  *  destination.
  */
 @Composable
-@NonRestartableComposable
 fun rememberAsyncImagePainter(
     model: Any?,
     transform: (State) -> State = DefaultTransform,
