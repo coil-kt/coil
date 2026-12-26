@@ -52,7 +52,7 @@ val painter = rememberAsyncImagePainter("https://example.com/image.jpg")
 
 Useful if you need a `Painter` instead of a composable - or if you need to observe the `AsyncImagePainter.state` and draw a different composable based on it - or if you need to manually restart the image request using `AsyncImagePainter.restart`.
 
-The main drawback of this function is it does not detect the size your image is loaded at on screen and always loads the image with its original dimensions. You can pass a custom `SizeResolver` or use `rememberConstraintsSizeResolver` (which is what `AsyncImage` uses internally) to resolve this. Example:
+Unlike `AsyncImage`, `rememberAsyncImagePainter` does not infer the request size from the composable’s on-screen constraints. If you do not set a size on the request, it defaults to `Size.ORIGINAL`. To size the image from layout constraints, use `rememberConstraintsSizeResolver` as shown below.
 
 ```kotlin
 val sizeResolver = rememberConstraintsSizeResolver()
