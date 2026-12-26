@@ -88,6 +88,23 @@ class CacheControlCacheStrategyTest : RobolectricTest() {
     }
 
     @Test
+    fun noStoreInSecondCacheControlHeaderPreventsCaching() = runTestAsync {
+        val headers = NetworkHeaders.Builder()
+            .add("Cache-Control", "max-age=3600")
+            .add("Cache-Control", "no-store")
+            .build()
+
+        val result = cacheStrategy.write(
+            cacheResponse = null,
+            networkRequest = NetworkRequest(FAKE_URL),
+            networkResponse = FakeNetworkResponse(headers = headers),
+            options = Options(context),
+        )
+
+        assertEquals(CacheStrategy.WriteResult.DISABLED, result)
+    }
+
+    @Test
     fun etagIsVerified_304() = runTestAsync {
         val url = FAKE_URL
         val expectedSize = FAKE_DATA.size.toLong()
