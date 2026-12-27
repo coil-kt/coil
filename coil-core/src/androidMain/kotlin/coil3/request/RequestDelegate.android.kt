@@ -57,6 +57,11 @@ internal class ViewTargetRequestDelegate(
             target.view.requestManager.setRequest(this)
             throw CancellationException("'ViewTarget.view' must be attached to a window.")
         }
+
+        // Null data skips start(), so clear the previous request before showing the fallback.
+        if (initialRequest.data === NullRequestData) {
+            target.view.requestManager.setRequest(null)
+        }
     }
 
     override fun start() {
