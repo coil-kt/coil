@@ -83,7 +83,9 @@ class Extras private constructor(
 }
 
 operator fun Extras.plus(other: Extras): Extras {
-    return Extras.Builder(asMap() + other.asMap()).build()
+    if (asMap().isEmpty()) return other
+    if (other.asMap().isEmpty()) return this
+    return newBuilder().setAll(other).build()
 }
 
 fun <T> Extras.getOrDefault(key: Extras.Key<T>): T {
