@@ -70,12 +70,12 @@ internal class CacheControl private constructor(
             var headerValue: String? = null
 
             loop@ for ((name, values) in headers.asMap()) {
-                val value = values.firstOrNull() ?: continue
+                var value = values.firstOrNull() ?: continue
 
                 when {
                     name.equals("Cache-Control", ignoreCase = true) -> {
-                        if (headerValue != null) {
-                            // Multiple cache-control headers means we can't use the raw value.
+                        if (values.size > 1) {
+                            value = values.joinToString(",")
                             canUseHeaderValue = false
                         } else {
                             headerValue = value
