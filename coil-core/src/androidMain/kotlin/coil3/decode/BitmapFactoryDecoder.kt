@@ -24,6 +24,7 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import okio.Buffer
+import okio.BufferedSource
 import okio.ForwardingSource
 import okio.Source
 import okio.buffer
@@ -41,13 +42,27 @@ class BitmapFactoryDecoder(
     }
 
     private fun BitmapFactory.Options.decode(): DecodeResult {
-        val safeSource = ExceptionCatchingSource(source.source())
-        val safeBufferedSource = safeSource.buffer()
+        val file = source.fileOrNull()
+        val safeSource: ExceptionCatchingSource
+        val safeBufferedSource: BufferedSource
 
         // Read the image's dimensions.
         inJustDecodeBounds = true
-        BitmapFactory.decodeStream(safeBufferedSource.peek().inputStream(), null, this)
-        safeSource.exception?.let { throw it }
+        if (file != null && source.sourceOrNull() == null) {
+            // Reopen file sources for bounds probing so peek() does not retain large unparsed payloads.
+            val probeSource = ExceptionCatchingSource(source.fileSystem.source(file))
+            probeSource.buffer().use {
+                BitmapFactory.decodeStream(it.inputStream(), null, this)
+            }
+            probeSource.exception?.let { throw it }
+            safeSource = ExceptionCatchingSource(source.source())
+            safeBufferedSource = safeSource.buffer()
+        } else {
+            safeSource = ExceptionCatchingSource(source.source())
+            safeBufferedSource = safeSource.buffer()
+            BitmapFactory.decodeStream(safeBufferedSource.peek().inputStream(), null, this)
+            safeSource.exception?.let { throw it }
+        }
         inJustDecodeBounds = false
 
         // Get the image's EXIF data.
