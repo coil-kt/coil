@@ -50,10 +50,14 @@ import coil3.request.crossfade
 import coil3.request.error
 import coil3.request.placeholder
 import coil3.test.utils.ComposeTestActivity
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.fetchAndIncrement
 import kotlin.concurrent.atomics.incrementAndFetch
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -61,15 +65,15 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ThreadContextElement
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onCompletion
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
@@ -366,29 +370,28 @@ class AsyncImagePainterTest {
 
     @Test
     fun switchData_loadCompletesDuringRecomposition() {
-        val dispatcher = StandardTestDispatcher()
-        val blueRequest = ImageRequest.Builder(composeTestRule.activity)
+        val barrier = FetchBarrier()
+        val imageRequest = ImageRequest.Builder(composeTestRule.activity)
             .data("https://example.com/blue")
-            .coroutineContext(dispatcher)
+            .fetcherCoroutineContext(imageLoader.defaults.fetcherCoroutineContext + barrier)
             .build()
         var model by mutableStateOf<Any>("https://example.com/red")
         lateinit var painter: AsyncImagePainter
 
         composeTestRule.setContent {
             painter = rememberAsyncImagePainter(model, imageLoader)
-            if (model == blueRequest) {
-                // Finish decoding on a worker before Compose applies the new loading state.
-                runBlocking(Dispatchers.Default) { dispatcher.scheduler.runCurrent() }
+            if (model == imageRequest) {
+                barrier.runFetchAndWait()
             }
         }
 
         waitForRequestComplete(finishedRequests = 1)
         assertIs<State.Success>(painter.state.value)
 
-        model = blueRequest
+        model = imageRequest
         waitForRequestComplete(finishedRequests = 2)
         val state = assertIs<State.Success>(painter.state.value)
-        assertEquals(blueRequest.data, state.result.request.data)
+        assertEquals(imageRequest.data, state.result.request.data)
     }
 
     @Test
@@ -1015,6 +1018,32 @@ class AsyncImagePainterTest {
     private val displaySize: IntSize
         get() = composeTestRule.activity.findViewById<View>(android.R.id.content)!!
             .run { IntSize(width, height) }
+
+    // Let the fetch run only after the painter has suspended. Wait for the worker to hand
+    // the result back to Compose, since waiting for onSuccess would block the main thread.
+    private class FetchBarrier : ThreadContextElement<Boolean> {
+        override val key = object : CoroutineContext.Key<FetchBarrier> {}
+        private val fetchJob = AtomicReference<Job?>(null)
+        private val start = CountDownLatch(1)
+        private val finished = CountDownLatch(1)
+
+        override fun updateThreadContext(context: CoroutineContext): Boolean {
+            fetchJob.compareAndSet(null, context.job)
+            return start.await(10, TimeUnit.SECONDS)
+        }
+
+        override fun restoreThreadContext(context: CoroutineContext, oldState: Boolean) {
+            // Decoding can restore the thread context before the fetch has completed.
+            if (oldState && context.job === fetchJob.load() && context.job.isCompleted) {
+                finished.countDown()
+            }
+        }
+
+        fun runFetchAndWait() {
+            start.countDown()
+            check(finished.await(10, TimeUnit.SECONDS)) { "Timed out waiting for the fetch" }
+        }
+    }
 
     companion object {
         private const val Image = "image"
