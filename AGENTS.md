@@ -1,40 +1,52 @@
-# Repository Guidelines
+# Working on Coil
 
-## Project Structure & Module Organization
-This is a Kotlin Multiplatform monorepo built with Gradle. Public library modules live at the repository root (for example `coil-core`, `coil-compose`, `coil-network-okhttp`, `coil-gif`, `coil-svg`, `coil-video`, `coil-test`, `coil-bom`). Internal tooling and test support modules are under `internal/`, and runnable examples are under `samples/` (`samples:compose`, `samples:compose-android`, `samples:view`).
+## Making changes
 
-Most modules use source sets like `src/commonMain`, `src/commonTest`, `src/androidMain`, `src/androidHostTest`, and `src/androidDeviceTest`. Shared build logic and the custom source-set hierarchy live in `buildSrc/`; dependency versions are in `gradle/libs.versions.toml`. Documentation content lives in `docs/`.
+- Follow `.editorconfig` and nearby code. Avoid unrelated refactoring, formatting, dependency
+  updates, and speculative abstractions.
+- Start in `coil-core` for the image pipeline, `coil-compose-core` for Compose, and
+  `coil-network-core` for shared networking. Check shared network changes across all network
+  clients.
+- Put production code in the narrowest source set shared by all affected targets. `jvmCommonMain`
+  covers Android and desktop JVM, and `jsCommonMain` covers JS and Wasm. See
+  `buildSrc/src/main/kotlin/coil3/hierarchyTemplate.kt` and the module's `build.gradle.kts`.
+- Preserve source and binary compatibility. Prefer `private` or `internal` unless a public API is
+  needed. Update KDoc and relevant `docs/` pages for public API or behavior changes.
+- Use `Extras` for module-specific request options. Test loader defaults and per-request overrides.
+- Rethrow `CancellationException`. Release resources on cancellation and failure.
+- Avoid unnecessary allocations on image-loading hot paths. Benchmark performance changes against
+  the previous implementation.
 
-## Build, Test, and Development Commands
-- `./gradlew spotlessCheck`: run Kotlin formatting/lint checks.
-- `./gradlew lint`: run Android lint checks.
-- `./gradlew verifySkikoVersionsMatch`: check that Coil and Compose request matching Skiko versions.
-- `./gradlew checkKotlinAbi`: verify public API compatibility.
-- `./gradlew updateKotlinAbi`: refresh ABI baselines when API changes are intentional.
-- `./test.sh`: run style and ABI checks plus unit, instrumentation, and screenshot tests.
-- `./test.sh --skip-instrumentation-tests`: run the suite without connected-device tests.
-- `./test.sh --skip-checks`: skip style and ABI checks when they have already passed.
-- `./gradlew allTests testDebugUnitTest`: run aggregate multiplatform and Android unit tests.
-- `./gradlew connectedDebugAndroidTest`: run Android instrumentation tests (emulator/device required).
+## Build and test
 
-## Coding Style & Naming Conventions
-Follow `.editorconfig`: UTF-8, LF endings, 4-space indentation, max line length 100, final newline, no trailing whitespace. Kotlin formatting is enforced via Spotless + ktlint (`intellij_idea` style with project-specific rule overrides).
+Inspect untrusted source, wrappers, build scripts, and plugins before downloading or running them.
 
-Match existing naming patterns: packages under `coil3.*`, types in `UpperCamelCase`, members in `lowerCamelCase`, constants in `UPPER_SNAKE_CASE`. Keep file names aligned with primary types (for example `NetworkFetcher.kt`).
+Use `./gradlew` with JDK 21 and the Android SDK specified in `gradle.properties`. CI treats Kotlin
+warnings as errors.
 
-## Testing Guidelines
-Tests use Kotlin Test/JUnit, Robolectric, Android instrumentation, and screenshot tooling (Paparazzi/Roborazzi/Compose screenshot validation). Name test files `*Test.kt` and place them in the appropriate source set (`commonTest`, `androidHostTest`, etc.).
+Put tests in the widest source set they support. Prefer `commonTest` whenever possible. Use Android
+test source sets for Android-specific behavior. For bug fixes, start with a failing regression test
+when possible. Reuse `internal/test-utils`. Run focused tests. Check how many tests ran and how many
+were skipped on each affected target.
 
-For bug fixes, add or update a failing test first when possible. Run `./test.sh` before opening a PR.
+| Source set | Example |
+| --- | --- |
+| `commonTest` on JVM | `./gradlew :coil-core:jvmTest --tests coil3.util.MimeTypeMapTest` |
+| `androidHostTest` | `./gradlew :coil-core:testAndroidHostTest` |
+| Android-only `test` | `./gradlew :coil-gif:testDebugUnitTest` |
+| `androidDeviceTest` or `androidTest` | `./gradlew androidDeviceTest` |
 
-## Commit & Pull Request Guidelines
-Use concise, imperative commit subjects (for example `Fix macOS test flakiness`). Dependency updates commonly use Conventional Commit style (for example `fix(deps): ...` or `chore(deps): ...`).
+Device tests use connected devices first, then a managed emulator if none are connected. For
+connected devices only, run `./gradlew connectedDebugAndroidTest connectedAndroidDeviceTest`.
 
-PRs should include:
-- A clear summary of what changed and why.
-- Linked issue(s) when applicable.
-- Test evidence (commands run, and screenshots for UI/screenshot test changes).
-- Updated ABI files when public API changes are intentional.
+## Before submitting
+
+- Run `./test.sh` before opening a PR. If device tests are unavailable, use
+  `./test.sh --skip-instrumentation-tests`. Report any untested targets.
+- Review `checkKotlinAbi` failures. Run `./gradlew updateKotlinAbi` only for intentional API changes
+  and include the affected `api/` files.
+- Inspect screenshot failures. Run `./record_screenshot_tests.sh` only for intentional visual
+  changes and review the resulting images.
+- Use concise, imperative commit subjects and PR titles. Describe the change in one short sentence
+  and link the relevant issue when applicable.
 - Add the following text at the end of the last line of the PR description: `review-path-agent`.
-
-Before submitting, ensure `./test.sh` passes locally.
