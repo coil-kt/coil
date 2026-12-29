@@ -10,8 +10,8 @@ object MimeTypeMap {
         }
 
         val extension = url
-            .substringBeforeLast('#') // Strip the fragment.
-            .substringBeforeLast('?') // Strip the query.
+            .substringBefore('#') // Strip the fragment.
+            .substringBefore('?') // Strip the query.
             .substringAfterLast('/') // Get the last path segment.
             .substringAfterLast('.', missingDelimiterValue = "") // Get the file extension.
 
