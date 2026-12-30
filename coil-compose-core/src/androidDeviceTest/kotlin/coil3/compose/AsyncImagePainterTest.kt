@@ -362,6 +362,33 @@ class AsyncImagePainterTest {
     }
 
     @Test
+    fun switchData_loadCompletesDuringRecomposition() {
+        val barrier = CoroutineBarrier()
+        val imageRequest = ImageRequest.Builder(composeTestRule.activity)
+            .data("https://example.com/blue")
+            .fetcherCoroutineContext(imageLoader.defaults.fetcherCoroutineContext + barrier)
+            .build()
+        var model by mutableStateOf<Any>("https://example.com/red")
+        lateinit var painter: AsyncImagePainter
+
+        composeTestRule.setContent {
+            painter = rememberAsyncImagePainter(model, imageLoader)
+            if (model == imageRequest) {
+                // Let the worker finish the fetch before Compose applies the new loading state.
+                barrier.releaseAndWait()
+            }
+        }
+
+        waitForRequestComplete(finishedRequests = 1)
+        assertIs<State.Success>(painter.state.value)
+
+        model = imageRequest
+        waitForRequestComplete(finishedRequests = 2)
+        val state = assertIs<State.Success>(painter.state.value)
+        assertEquals(imageRequest.data, state.result.request.data)
+    }
+
+    @Test
     fun basicLoad_changeSize() = runTest {
         val states = Channel<State>()
         var size by mutableStateOf(128.dp)
