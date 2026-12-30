@@ -137,6 +137,7 @@ class NetworkFetcher(
             // cache headers.
             if (fetchResult == null) {
                 fetchResult = networkClient.value.executeRequest(newRequest()) { response ->
+                    throwIfFailureResponseCode(response)
                     SourceFetchResult(
                         source = response.requireBody().toImageSource(),
                         mimeType = getMimeType(url, response.headers[CONTENT_TYPE]),

@@ -62,6 +62,28 @@ class NetworkFetcherTest : RobolectricTest() {
     }
 
     @Test
+    fun fallbackRequestThrowsOnHttpError() = runTestAsync {
+        val responses = listOf(
+            NetworkResponse(code = 304, body = NetworkResponseBody(Buffer())),
+            NetworkResponse(code = 503, body = NetworkResponseBody(Buffer().writeUtf8("error"))),
+        ).iterator()
+        val client = FakeNetworkClient { responses.next() }
+        val fetcher = NetworkFetcher(
+            url = "https://example.com/image.jpg",
+            options = Options(context),
+            networkClient = lazyOf(client),
+            diskCache = lazyOf(null),
+            cacheStrategy = lazyOf(CacheStrategy.DEFAULT),
+            connectivityChecker = lazyOf(ConnectivityChecker.ONLINE),
+            concurrentRequestStrategy = lazyOf(ConcurrentRequestStrategy.UNCOORDINATED),
+        )
+
+        val exception = assertFailsWith<HttpException> { fetcher.fetch() }
+        assertEquals(503, exception.response.code)
+        assertEquals(2, client.requests.size)
+    }
+
+    @Test
     fun error404ResponseIsCachedToDisk() = runTestAsync {
         val expectedSize = 1_000
         val url = "https://example.com/error.jpg"
