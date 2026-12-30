@@ -13,14 +13,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.painter.ColorPainter
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -45,11 +49,13 @@ import coil3.compose.core.test.R
 import coil3.request.CachePolicy
 import coil3.request.ErrorResult
 import coil3.request.ImageRequest
+import coil3.request.NullRequestDataException
 import coil3.request.SuccessResult
 import coil3.request.crossfade
 import coil3.request.error
 import coil3.request.placeholder
 import coil3.test.utils.ComposeTestActivity
+import coil3.test.utils.FakeImage
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.fetchAndIncrement
@@ -865,6 +871,235 @@ class AsyncImagePainterTest {
         assertEquals(1, requestTracker.finishedRequests)
     }
 
+    /** Regression test: https://github.com/coil-kt/coil/issues/3245 */
+    @Test
+    fun newErrorPainterIsDrawnWithoutANewRequest() {
+        assumeSupportsCaptureToImage()
+
+        var isDark by mutableStateOf(false)
+        val errorCount = AtomicInt(0)
+        lateinit var painter: AsyncImagePainter
+
+        composeTestRule.setContent {
+            // painterResource returns a new painter when the configuration changes.
+            val error = painterResource(
+                if (isDark) R.drawable.blue_rectangle else R.drawable.red_rectangle,
+            )
+            painter = rememberAsyncImagePainter(
+                model = "https://example.com/noimage",
+                imageLoader = imageLoader,
+                error = error,
+                onError = { errorCount.incrementAndFetch() },
+            )
+            Image(
+                painter = painter,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(128.dp)
+                    .testTag(Image),
+            )
+        }
+
+        waitForRequestComplete()
+
+        composeTestRule.onNodeWithTag(Image)
+            .captureToImage()
+            .assertIsSimilarTo(R.drawable.red_rectangle)
+        val errorState = assertIs<State.Error>(painter.state.value)
+
+        // Simulate a light/dark mode change.
+        isDark = true
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(Image)
+            .captureToImage()
+            .assertIsSimilarTo(R.drawable.blue_rectangle)
+        // The state, request and listener are unchanged.
+        assertSame(errorState, painter.state.value)
+        assertEquals(1, requestTracker.startedRequests)
+        assertEquals(1, errorCount.load())
+    }
+
+    /** Regression test: https://github.com/coil-kt/coil/issues/3245 */
+    @Test
+    fun newErrorPainterIsDrawnWithoutANewRequest_asyncImage() {
+        assumeSupportsCaptureToImage()
+
+        var isDark by mutableStateOf(false)
+
+        composeTestRule.setContent {
+            AsyncImage(
+                model = "https://example.com/noimage",
+                contentDescription = null,
+                imageLoader = imageLoader,
+                error = painterResource(
+                    if (isDark) R.drawable.blue_rectangle else R.drawable.red_rectangle,
+                ),
+                modifier = Modifier
+                    .size(128.dp)
+                    .testTag(Image),
+            )
+        }
+
+        waitForRequestComplete()
+
+        composeTestRule.onNodeWithTag(Image)
+            .captureToImage()
+            .assertIsSimilarTo(R.drawable.red_rectangle)
+
+        isDark = true
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(Image)
+            .captureToImage()
+            .assertIsSimilarTo(R.drawable.blue_rectangle)
+        assertEquals(1, requestTracker.startedRequests)
+    }
+
+    @Test
+    fun newFallbackPainterOnEachCompositionDoesNotRecomposeInfinitely() {
+        val compositionCount = AtomicInt(0)
+        lateinit var painter: AsyncImagePainter
+
+        composeTestRule.setContent {
+            painter = rememberAsyncImagePainter(
+                model = null,
+                imageLoader = imageLoader,
+                // A new painter is created on every composition.
+                fallback = ImagePainter(FakeImage()),
+            )
+            val state = painter.state.collectAsState().value
+            Image(
+                painter = painter,
+                contentDescription = null,
+            )
+
+            if (compositionCount.incrementAndFetch() > 5) {
+                error("too many compositions, state: $state")
+            }
+        }
+
+        waitForRequestComplete()
+        val compositions = compositionCount.load()
+        composeTestRule.mainClock.advanceTimeBy(1_000)
+        composeTestRule.waitForIdle()
+
+        val state = assertIs<State.Error>(painter.state.value)
+        assertIs<NullRequestDataException>(state.result.throwable)
+        assertEquals(compositions, compositionCount.load())
+    }
+
+    @Test
+    fun newModelAndErrorPainterUseTheNewRequestResult() {
+        assumeSupportsCaptureToImage()
+
+        var isSecond by mutableStateOf(false)
+        lateinit var painter: AsyncImagePainter
+
+        composeTestRule.setContent {
+            val model = "https://example.com/" + if (isSecond) "noimage2" else "noimage"
+            painter = rememberAsyncImagePainter(
+                model = model,
+                imageLoader = imageLoader,
+                error = painterResource(
+                    if (isSecond) R.drawable.blue_rectangle else R.drawable.red_rectangle,
+                ),
+            )
+            Image(
+                painter = painter,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(128.dp)
+                    .testTag(Image),
+            )
+        }
+
+        waitForRequestComplete(finishedRequests = 1)
+
+        // Change the model and the error painter at the same time.
+        isSecond = true
+
+        waitForRequestComplete(finishedRequests = 2)
+
+        composeTestRule.onNodeWithTag(Image)
+            .captureToImage()
+            .assertIsSimilarTo(R.drawable.blue_rectangle)
+        val state = assertIs<State.Error>(painter.state.value)
+        assertEquals("https://example.com/noimage2", state.result.request.data)
+    }
+
+    @Test
+    fun placeholderAndErrorPaintersAreOnlyRememberedWhileDrawn() {
+        val placeholder = RememberCountingPainter()
+        val error = RememberCountingPainter()
+        var isShown by mutableStateOf(true)
+
+        composeTestRule.setContent {
+            if (isShown) {
+                Image(
+                    painter = rememberAsyncImagePainter(
+                        model = "https://example.com/noimage",
+                        imageLoader = imageLoader,
+                        placeholder = placeholder,
+                        error = error,
+                    ),
+                    contentDescription = null,
+                )
+            }
+        }
+
+        waitForRequestComplete()
+
+        assertEquals(1, placeholder.rememberedCount)
+        assertEquals(1, placeholder.forgottenCount)
+        assertEquals(1, error.rememberedCount)
+        assertEquals(0, error.forgottenCount)
+
+        isShown = false
+        composeTestRule.waitForIdle()
+
+        assertEquals(1, placeholder.rememberedCount)
+        assertEquals(1, placeholder.forgottenCount)
+        assertEquals(1, error.rememberedCount)
+        assertEquals(1, error.forgottenCount)
+    }
+
+    @Test
+    fun removingTheErrorPainterKeepsDrawingTheCurrentOne() {
+        assumeSupportsCaptureToImage()
+
+        var hasError by mutableStateOf(true)
+
+        composeTestRule.setContent {
+            Image(
+                painter = rememberAsyncImagePainter(
+                    model = "https://example.com/noimage",
+                    imageLoader = imageLoader,
+                    placeholder = ColorPainter(Color.Green),
+                    error = if (hasError) painterResource(R.drawable.red_rectangle) else null,
+                ),
+                contentDescription = null,
+                modifier = Modifier
+                    .size(128.dp)
+                    .testTag(Image),
+            )
+        }
+
+        waitForRequestComplete()
+
+        composeTestRule.onNodeWithTag(Image)
+            .captureToImage()
+            .assertIsSimilarTo(R.drawable.red_rectangle)
+
+        hasError = false
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(Image)
+            .captureToImage()
+            .assertIsSimilarTo(R.drawable.red_rectangle)
+        assertEquals(1, requestTracker.startedRequests)
+    }
+
     @Test
     fun recomposesOnlyWhenFlowEmits_before() {
         val key = Extras.Key(0)
@@ -985,6 +1220,25 @@ class AsyncImagePainterTest {
     private val displaySize: IntSize
         get() = composeTestRule.activity.findViewById<View>(android.R.id.content)!!
             .run { IntSize(width, height) }
+
+    private class RememberCountingPainter : Painter(), RememberObserver {
+        var rememberedCount = 0
+        var forgottenCount = 0
+
+        override val intrinsicSize get() = Size.Unspecified
+
+        override fun DrawScope.onDraw() {}
+
+        override fun onRemembered() {
+            rememberedCount++
+        }
+
+        override fun onForgotten() {
+            forgottenCount++
+        }
+
+        override fun onAbandoned() {}
+    }
 
     companion object {
         private const val Image = "image"

@@ -102,23 +102,36 @@ internal fun transformOf(
     error: Painter?,
     fallback: Painter?,
 ): (State) -> State {
-    return if (placeholder != null || error != null || fallback != null) {
+    if (placeholder == null && error == null && fallback == null) {
+        return DefaultTransform
+    }
+
+    // Wrap the painters so a new painter (e.g. after a light/dark mode change) is drawn without
+    // changing the painter's state or restarting the request.
+    val placeholderPainter = rememberForwardingPainter(placeholder)
+    val errorPainter = rememberForwardingPainter(error)
+    val fallbackPainter = rememberForwardingPainter(fallback)
+    return remember(placeholderPainter, errorPainter, fallbackPainter) {
         { state ->
             when (state) {
-                is State.Loading -> {
-                    if (placeholder != null) state.copy(painter = placeholder) else state
-                }
+                is State.Loading -> state.withPainter(placeholderPainter)
                 is State.Error -> if (state.result.throwable is NullRequestDataException) {
-                    if (fallback != null) state.copy(painter = fallback) else state
+                    state.withPainter(fallbackPainter)
                 } else {
-                    if (error != null) state.copy(painter = error) else state
+                    state.withPainter(errorPainter)
                 }
                 else -> state
             }
         }
-    } else {
-        DefaultTransform
     }
+}
+
+private fun State.Loading.withPainter(painter: ForwardingPainter): State {
+    return if (painter.painter != null) copy(painter = painter) else this
+}
+
+private fun State.Error.withPainter(painter: ForwardingPainter): State {
+    return if (painter.painter != null) copy(painter = painter) else this
 }
 
 @Composable
