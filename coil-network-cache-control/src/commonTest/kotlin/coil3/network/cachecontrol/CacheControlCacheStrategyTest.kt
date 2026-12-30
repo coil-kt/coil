@@ -423,6 +423,17 @@ class CacheControlCacheStrategyTest : RobolectricTest() {
     }
 
     @Test
+    fun invalidExpiresRequiresAFreshRequest() = runTestAsync {
+        val request = NetworkRequest(FAKE_URL)
+        for (expires in listOf("-1", "invalid")) {
+            val headers = NetworkHeaders.Builder().set("Expires", expires).build()
+            val response = FakeNetworkResponse(headers = headers)
+            val result = cacheStrategy.read(response, request, Options(context))
+            assertEquals(request, result.request)
+        }
+    }
+
+    @Test
     fun unexpiredHeaderIsReturnedFromCache() = runTestAsync {
         now = Instant.fromEpochMilliseconds(1623436400000L)
 
