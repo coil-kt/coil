@@ -258,7 +258,9 @@ class NetworkFetcher(
                 CacheNetworkResponse.readFrom(this)
             }
         } catch (_: IOException) {
-            // If we can't parse the metadata, ignore this entry.
+            return null
+        } catch (_: NumberFormatException) {
+            // Ignore entries with an invalid status code, timestamp, or header count.
             return null
         }
     }

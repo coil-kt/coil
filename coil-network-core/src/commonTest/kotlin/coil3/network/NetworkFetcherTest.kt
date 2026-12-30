@@ -62,6 +62,41 @@ class NetworkFetcherTest : RobolectricTest() {
     }
 
     @Test
+    fun invalidCacheMetadataIsReplaced() = runTestAsync {
+        val url = "https://example.com/image.jpg"
+        val fileSystem = FakeFileSystem()
+        val diskCache = DiskCache.Builder()
+            .directory(fileSystem.workingDirectory)
+            .fileSystem(fileSystem)
+            .build()
+        val editor = diskCache.openEditor(url)!!
+        fileSystem.write(editor.metadata) { writeUtf8("invalid\n") }
+        fileSystem.write(editor.data) { writeUtf8("stale") }
+        editor.commit()
+
+        val client = FakeNetworkClient {
+            NetworkResponse(body = NetworkResponseBody(Buffer().writeUtf8("fresh")))
+        }
+        val fetcher = NetworkFetcher(
+            url = url,
+            options = Options(context),
+            networkClient = lazyOf(client),
+            diskCache = lazyOf(diskCache),
+            cacheStrategy = lazyOf(CacheStrategy.DEFAULT),
+            connectivityChecker = lazyOf(ConnectivityChecker.ONLINE),
+            concurrentRequestStrategy = lazyOf(ConcurrentRequestStrategy.UNCOORDINATED),
+        )
+
+        repeat(2) {
+            val result = assertIs<SourceFetchResult>(fetcher.fetch())
+            assertEquals("fresh", result.source.use { it.source().readUtf8() })
+        }
+        assertEquals(1, client.requests.size)
+        diskCache.shutdown()
+        fileSystem.checkNoOpenFiles()
+    }
+
+    @Test
     fun error404ResponseIsCachedToDisk() = runTestAsync {
         val expectedSize = 1_000
         val url = "https://example.com/error.jpg"
