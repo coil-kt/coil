@@ -16,6 +16,9 @@ for arg in "$@"; do
             cat <<'EOF'
 Usage: ./test.sh [options]
 
+On Linux, Android device tests are skipped with a warning if neither KVM nor
+a connected Android device is available.
+
 Options:
   --skip-checks                 Skip checkKotlinAbi and spotlessCheck.
   --skip-instrumentation-tests  Skip Android device tests.
@@ -30,6 +33,29 @@ EOF
     esac
 done
 
+android_sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+
+has_kvm() {
+    local emulator=emulator
+    if [[ -x "$android_sdk/emulator/emulator" ]]; then
+        emulator="$android_sdk/emulator/emulator"
+    fi
+    if command -v "$emulator" >/dev/null; then
+        "$emulator" -accel-check >/dev/null 2>&1
+    else
+        # Gradle can install the emulator on the first run.
+        [[ -c /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]
+    fi
+}
+
+has_connected_device() {
+    local adb=adb
+    if [[ -x "$android_sdk/platform-tools/adb" ]]; then
+        adb="$android_sdk/platform-tools/adb"
+    fi
+    "$adb" devices 2>/dev/null | grep -Eq '^[^[:space:]]+[[:space:]]+device[[:space:]]*$'
+}
+
 test_tasks=(
     allTests
     testDebugUnitTest
@@ -42,7 +68,11 @@ test_tasks=(
 )
 
 if [[ "$skip_instrumentation_tests" != true ]]; then
-    test_tasks+=(androidDeviceTest)
+    if [[ "$(uname -s)" == Linux ]] && ! has_kvm && ! has_connected_device; then
+        echo "Warning: Skipping instrumentation tests. No KVM or connected Android device." >&2
+    else
+        test_tasks+=(androidDeviceTest)
+    fi
 fi
 
 if [[ "$skip_checks" != true ]]; then
