@@ -10,9 +10,9 @@ fun ImageLoader(context: PlatformContext): ImageLoader {
 // region serviceLoaderComponentsEnabled
 
 /**
- * Enables adding all components (fetchers and decoders) that are supported by the service locator
- * to this [ImageLoader]'s [ComponentRegistry]. All of Coil's first party decoders and fetchers are
- * supported.
+ * Enables adding all components (keyers, fetchers, and decoders) that are supported by the service
+ * locator to this [ImageLoader]'s [ComponentRegistry]. All of Coil's service-loaded first-party
+ * components are supported.
  *
  * If true, all components that are supported by the service locator will be added to this
  * [ImageLoader]'s [ComponentRegistry].
