@@ -30,7 +30,13 @@ class AssetUriFetcherTest {
         assertUriFetchesCorrectly(uri)
     }
 
-    private suspend fun assertUriFetchesCorrectly(uri: Uri) {
+    @Test
+    fun encodedHashInFileName() = runTest {
+        val uri = "$SCHEME_FILE:///$ASSET_FILE_PATH_ROOT/icon%231.jpg%232.svg".toUri()
+        assertUriFetchesCorrectly(uri, "image/svg+xml")
+    }
+
+    private suspend fun assertUriFetchesCorrectly(uri: Uri, mimeType: String = "image/jpeg") {
         val result = assertNotNull(
             fetcherFactory.create(
                 data = uri,
@@ -40,7 +46,7 @@ class AssetUriFetcherTest {
         ).fetch()
 
         assertIs<SourceFetchResult>(result)
-        assertEquals("image/jpeg", result.mimeType)
+        assertEquals(mimeType, result.mimeType)
         assertFalse(result.source.source().exhausted())
     }
 }

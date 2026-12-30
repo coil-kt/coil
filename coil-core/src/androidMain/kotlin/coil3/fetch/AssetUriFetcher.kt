@@ -19,6 +19,7 @@ internal class AssetUriFetcher(
 
     override suspend fun fetch(): FetchResult {
         val path = data.pathSegments.drop(1).joinToString("/")
+        val extension = path.substringAfterLast('/').substringAfterLast('.', "")
 
         return SourceFetchResult(
             source = ImageSource(
@@ -26,7 +27,7 @@ internal class AssetUriFetcher(
                 fileSystem = options.fileSystem,
                 metadata = AssetMetadata(path),
             ),
-            mimeType = MimeTypeMap.getMimeTypeFromUrl(path),
+            mimeType = MimeTypeMap.getMimeTypeFromExtension(extension),
             dataSource = DataSource.DISK,
         )
     }
