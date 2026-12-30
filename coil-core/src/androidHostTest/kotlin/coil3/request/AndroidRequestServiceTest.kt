@@ -42,6 +42,19 @@ class AndroidRequestServiceTest : RobolectricTest() {
     }
 
     @Test
+    fun `explicit size respects ImageLoader precision unless overridden`() {
+        val imageLoader = ImageLoader.Builder(context)
+            .precision(Precision.INEXACT)
+            .build() as RealImageLoader
+        val service = RequestService(imageLoader, SystemCallbacks(imageLoader), null)
+        val request = createRequest(context) { size(100, 100) }
+        val exact = request.newBuilder().precision(Precision.EXACT).build()
+
+        assertEquals(Precision.INEXACT, service.updateRequest(request).precision)
+        assertEquals(Precision.EXACT, service.updateRequest(exact).precision)
+    }
+
+    @Test
     fun `allowInexactSize - ImageViewTarget`() {
         val request = createRequest(context) {
             target(ImageView(context))

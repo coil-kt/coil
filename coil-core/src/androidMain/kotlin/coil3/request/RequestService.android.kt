@@ -138,7 +138,7 @@ internal class AndroidRequestService(
 
         // If both our target and size resolver reference the same ImageView, allow the
         // dimensions to be inexact as the ImageView will scale the output image
-        // automatically. Else, require the dimensions to be exact.
+        // automatically.
         if (target is ViewTarget<*> &&
             sizeResolver is ViewSizeResolver<*> &&
             target.view is ImageView &&
@@ -147,7 +147,7 @@ internal class AndroidRequestService(
             return Precision.INEXACT
         }
 
-        return Precision.EXACT
+        return imageLoader.defaults.precision
     }
 
     private fun ImageRequest.resolveExtras(size: Size): Extras {
