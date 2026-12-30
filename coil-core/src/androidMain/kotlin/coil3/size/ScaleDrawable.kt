@@ -85,12 +85,10 @@ class ScaleDrawable @JvmOverloads constructor(
 
         val left = ((targetWidth - multiplier * width) / 2).roundToInt()
         val top = ((targetHeight - multiplier * height) / 2).roundToInt()
-        val right = left + width
-        val bottom = top + height
-        child.setBounds(left, top, right, bottom)
+        child.setBounds(0, 0, width, height)
 
-        childDx = bounds.left.toFloat()
-        childDy = bounds.top.toFloat()
+        childDx = bounds.left + left.toFloat()
+        childDy = bounds.top + top.toFloat()
         childScale = multiplier.toFloat()
     }
 
