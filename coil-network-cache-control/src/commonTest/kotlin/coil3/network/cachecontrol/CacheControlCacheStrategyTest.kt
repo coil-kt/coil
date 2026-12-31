@@ -105,6 +105,22 @@ class CacheControlCacheStrategyTest : RobolectricTest() {
     }
 
     @Test
+    fun unterminatedQuotedCacheControlParameterDoesNotCrash() = runTestAsync {
+        val headers = NetworkHeaders.Builder()
+            .set("Cache-Control", "no-store, max-age=\"3600")
+            .build()
+
+        val result = cacheStrategy.write(
+            cacheResponse = null,
+            networkRequest = NetworkRequest(FAKE_URL),
+            networkResponse = FakeNetworkResponse(headers = headers),
+            options = Options(context),
+        )
+
+        assertEquals(CacheStrategy.WriteResult.DISABLED, result)
+    }
+
+    @Test
     fun etagIsVerified_304() = runTestAsync {
         val url = FAKE_URL
         val expectedSize = FAKE_DATA.size.toLong()

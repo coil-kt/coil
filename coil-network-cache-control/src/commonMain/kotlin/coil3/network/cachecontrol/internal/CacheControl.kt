@@ -109,8 +109,15 @@ internal class CacheControl private constructor(
                             pos++ // Consume '"' open quote.
                             val parameterStart = pos
                             pos = value.indexOf('"', pos)
-                            parameter = value.substring(parameterStart, pos)
-                            pos++ // Consume '"' close quote (if necessary).
+                            if (pos == -1) {
+                                // Unterminated quoted string: treat the rest of the
+                                // header value as the parameter instead of crashing.
+                                parameter = value.substring(parameterStart)
+                                pos = value.length
+                            } else {
+                                parameter = value.substring(parameterStart, pos)
+                                pos++ // Consume '"' close quote.
+                            }
                         } else {
                             // Unquoted string.
                             val parameterStart = pos
