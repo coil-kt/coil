@@ -176,10 +176,11 @@ internal class ContentPainterNode(
     }
 
     override fun onReset() {
-        // Clear the current input here as `ModifierNodeElement.update` will be called with the
-        // new input when it's reused. If we don't clear it here, we might restart the request for
-        // the old input, as `Modifier.Node.onAttach()` is called before modifier element update.
-        painter._input = null
+        // Reset the painter to its initial state so it does not hold on to the loaded image
+        // (and its bitmap) while the node is sitting in a lazy layout's reuse pool. Clearing
+        // the input also prevents restarting the request for the old input, as
+        // `Modifier.Node.onAttach()` is called before modifier element update.
+        painter.reset()
     }
 }
 

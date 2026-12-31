@@ -250,6 +250,21 @@ class AsyncImagePainter internal constructor(
     }
 
     /**
+     * Reset the painter to its initial state, releasing any reference to the loaded image.
+     *
+     * This is called when the node that owns this painter is reset (e.g. when it is moved to a
+     * lazy layout's reuse pool) so the image's bitmap does not stay reachable while the node is
+     * pooled. The painter will start a new request if it is reused with a non-null input.
+     */
+    internal fun reset() {
+        // Setting `_input` to null cancels any in-flight request via `restart()`.
+        _input = null
+        (stateFlow.value.painter as? RememberObserver)?.onForgotten()
+        painter = null
+        stateFlow.value = State.Empty
+    }
+
+    /**
      * Launch a new image request with the current [Input]s.
      */
     fun restart() {
