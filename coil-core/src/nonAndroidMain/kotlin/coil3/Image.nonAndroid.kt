@@ -7,6 +7,7 @@ import org.jetbrains.skia.ColorInfo
 import org.jetbrains.skia.ColorSpace
 import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.ImageInfo
+import org.jetbrains.skia.impl.use
 
 actual typealias Bitmap = org.jetbrains.skia.Bitmap
 
@@ -56,12 +57,19 @@ fun Image.toBitmap(
         return bitmap
     }
 
-    val bitmap = Bitmap()
     val imageInfo = ImageInfo(ColorInfo(colorType, colorAlphaType, colorSpace), width, height)
-    check(bitmap.allocPixels(imageInfo)) { "allocPixels($imageInfo) failed" }
-    val canvas = Canvas(bitmap).apply(::draw)
-    check(canvas.readPixels(bitmap, 0, 0)) { "readPixels($bitmap) failed" }
-    return bitmap
+    val bitmap = Bitmap()
+    try {
+        check(bitmap.allocPixels(imageInfo)) { "allocPixels($imageInfo) failed" }
+        Canvas(bitmap).use { canvas ->
+            draw(canvas)
+            check(canvas.readPixels(bitmap, 0, 0)) { "readPixels($bitmap) failed" }
+        }
+        return bitmap
+    } catch (throwable: Throwable) {
+        bitmap.close()
+        throw throwable
+    }
 }
 
 @Poko

@@ -9,6 +9,7 @@ import kotlin.jvm.JvmInline
 import okio.BufferedSource
 import org.jetbrains.skia.Data
 import org.jetbrains.skia.Rect
+import org.jetbrains.skia.impl.use
 import org.jetbrains.skia.svg.SVGDOM
 import org.jetbrains.skia.svg.SVGLength
 import org.jetbrains.skia.svg.SVGLengthUnit
@@ -17,7 +18,7 @@ import org.jetbrains.skia.svg.SVGLengthUnit
  * An SVG parser implementation backed by https://api.skia.org/classSkSVGDOM.html/.
  */
 internal actual fun parseSvg(source: BufferedSource): Svg {
-    return SkiaSvg(SVGDOM(Data.makeFromBytes(source.readByteArray())))
+    return Data.makeFromBytes(source.readByteArray()).use { SkiaSvg(SVGDOM(it)) }
 }
 
 @JvmInline

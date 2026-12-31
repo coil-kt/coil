@@ -2,7 +2,6 @@ package coil3.test.utils
 
 import okio.FileSystem
 import okio.Path.Companion.toPath
-import okio.buffer
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.Image
@@ -16,27 +15,28 @@ actual fun decodeBitmapResource(
     var failures = 0
     while (true) {
         try {
-            val source = FileSystem.RESOURCES.source(path.toPath())
-            val image = Image.makeFromEncoded(source.buffer().readByteArray())
-            val bitmap = Bitmap()
-            bitmap.allocN32Pixels(image.width, image.height)
-            Canvas(bitmap).use { canvas ->
-                canvas.drawImageRect(
-                    image = image,
-                    srcLeft = 0f,
-                    srcTop = 0f,
-                    srcRight = image.width.toFloat(),
-                    srcBottom = image.height.toFloat(),
-                    dstLeft = 0f,
-                    dstTop = 0f,
-                    dstRight = image.width.toFloat(),
-                    dstBottom = image.height.toFloat(),
-                    samplingMode = SamplingMode.DEFAULT,
-                    paint = null,
-                    strict = false,
-                )
+            val bytes = FileSystem.RESOURCES.read(path.toPath()) { readByteArray() }
+            return Image.makeFromEncoded(bytes).use { image ->
+                val bitmap = Bitmap()
+                bitmap.allocN32Pixels(image.width, image.height)
+                Canvas(bitmap).use { canvas ->
+                    canvas.drawImageRect(
+                        image = image,
+                        srcLeft = 0f,
+                        srcTop = 0f,
+                        srcRight = image.width.toFloat(),
+                        srcBottom = image.height.toFloat(),
+                        dstLeft = 0f,
+                        dstTop = 0f,
+                        dstRight = image.width.toFloat(),
+                        dstBottom = image.height.toFloat(),
+                        samplingMode = SamplingMode.DEFAULT,
+                        paint = null,
+                        strict = false,
+                    )
+                }
+                bitmap
             }
-            return bitmap
         } catch (e: Exception) {
             if (failures++ > 5) throw e
         }

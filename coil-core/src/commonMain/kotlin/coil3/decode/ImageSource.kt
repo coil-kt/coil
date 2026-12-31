@@ -10,6 +10,7 @@ import okio.BufferedSource
 import okio.FileSystem
 import okio.Path
 import okio.buffer
+import okio.use
 
 /**
  * Create a new [ImageSource] backed by a [Path].
@@ -129,8 +130,11 @@ internal class FileImageSource(
 
     override fun close(): Unit = synchronized(lock) {
         isClosed = true
-        source?.closeQuietly()
-        closeable?.closeQuietly()
+        try {
+            source?.closeQuietly()
+        } finally {
+            closeable?.closeQuietly()
+        }
     }
 
     private fun assertNotClosed() {
@@ -163,8 +167,17 @@ internal class SourceImageSource(
 
         // Copy the source to a temp file.
         val tempFile = fileSystem.createTempFile()
-        fileSystem.write(tempFile) {
-            writeAll(source!!)
+        try {
+            source!!.use { input ->
+                fileSystem.write(tempFile) { writeAll(input) }
+            }
+        } catch (throwable: Throwable) {
+            try {
+                fileSystem.delete(tempFile)
+            } catch (cleanup: Throwable) {
+                throwable.addSuppressed(cleanup)
+            }
+            throw throwable
         }
         source = null
         return tempFile.also { file = it }
@@ -177,8 +190,11 @@ internal class SourceImageSource(
 
     override fun close(): Unit = synchronized(lock) {
         isClosed = true
-        source?.closeQuietly()
-        file?.let(fileSystem::delete)
+        try {
+            source?.closeQuietly()
+        } finally {
+            file?.let(fileSystem::delete)
+        }
     }
 
     private fun assertNotClosed() {
