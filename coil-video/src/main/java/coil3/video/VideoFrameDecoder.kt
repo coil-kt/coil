@@ -263,7 +263,12 @@ class VideoFrameDecoder(
 
             else -> {
                 val handle = source.fileSystem.openReadOnly(source.file())
-                setDataSource(FileHandleMediaDataSource(handle))
+                try {
+                    setDataSource(FileHandleMediaDataSource(handle))
+                } catch (throwable: Throwable) {
+                    handle.close()
+                    throw throwable
+                }
             }
         }
     }

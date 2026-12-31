@@ -46,8 +46,9 @@ actual fun decodeBitmapResource(
     var failures = 0
     while (true) {
         try {
-            val stream = FileSystem.RESOURCES.source(path.toPath()).buffer().inputStream()
-            return BitmapFactory.decodeStream(stream, null, options)!!
+            return FileSystem.RESOURCES.read(path.toPath()) {
+                BitmapFactory.decodeStream(inputStream(), null, options)!!
+            }
         } catch (e: Exception) {
             if (failures++ > 5) throw e
         }
@@ -98,7 +99,7 @@ fun Context.decodeBitmapAsset(
     var failures = 0
     while (true) {
         try {
-            return BitmapFactory.decodeStream(assets.open(fileName), null, options)!!
+            return assets.open(fileName).use { BitmapFactory.decodeStream(it, null, options)!! }
         } catch (e: Exception) {
             if (failures++ > 5) throw e
         }

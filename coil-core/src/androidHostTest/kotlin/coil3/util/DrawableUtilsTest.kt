@@ -1,5 +1,7 @@
 package coil3.util
 
+import android.content.res.Resources
+import android.content.res.XmlResourceParser
 import android.graphics.Bitmap
 import android.graphics.drawable.VectorDrawable
 import androidx.appcompat.content.res.AppCompatResources
@@ -16,10 +18,32 @@ import coil3.test.utils.assertIsSimilarTo
 import coil3.test.utils.context
 import coil3.test.utils.size
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 
 class DrawableUtilsTest : RobolectricTest() {
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun getXmlDrawableCompatClosesParser() {
+        val res = context.resources
+        var closed = false
+        val resources = object : Resources(res.assets, res.displayMetrics, res.configuration) {
+            override fun getXml(id: Int): XmlResourceParser {
+                val parser = res.getXml(id)
+                return object : XmlResourceParser by parser {
+                    override fun close() {
+                        parser.close()
+                        closed = true
+                    }
+                }
+            }
+        }
+
+        context.getXmlDrawableCompat(resources, R.drawable.ic_100tb)
+        assertTrue(closed)
+    }
 
     @Test
     fun `vector with hardware config is converted correctly`() {

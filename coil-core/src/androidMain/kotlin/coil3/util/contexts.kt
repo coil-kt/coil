@@ -63,9 +63,11 @@ internal fun Resources.getDrawableCompat(@DrawableRes resId: Int, theme: Resourc
  * Prefer using [Context.getDrawableCompat] for resources that are part of the current package.
  */
 @SuppressLint("ResourceType")
-internal fun Context.getXmlDrawableCompat(resources: Resources, @XmlRes @DrawableRes resId: Int): Drawable {
+internal fun Context.getXmlDrawableCompat(
+    resources: Resources,
+    @XmlRes @DrawableRes resId: Int,
+): Drawable = resources.getXml(resId).use { parser ->
     // Find the XML's start tag.
-    val parser = resources.getXml(resId)
     var type = parser.next()
     while (type != XmlPullParser.START_TAG && type != XmlPullParser.END_DOCUMENT) {
         type = parser.next()
@@ -93,7 +95,7 @@ internal fun Context.getXmlDrawableCompat(resources: Resources, @XmlRes @Drawabl
     }
 
     // Fall back to the platform APIs.
-    return resources.getDrawableCompat(resId, theme)
+    resources.getDrawableCompat(resId, theme)
 }
 
 internal fun Context?.getLifecycle(): Lifecycle? {

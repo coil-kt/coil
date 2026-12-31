@@ -19,6 +19,7 @@ import coil3.pathSegments
 import coil3.request.Options
 import coil3.size.Dimension
 import coil3.toAndroidUri
+import coil3.util.closeQuietly
 import okio.buffer
 import okio.source
 
@@ -47,13 +48,21 @@ internal class ContentUriFetcher(
             checkNotNull(stream) { "Unable to open '$androidUri'." }
         }
 
+        val mimeType: String?
+        val inputStream = try {
+            mimeType = contentResolver.getType(androidUri)
+            afd.createInputStream()
+        } catch (throwable: Throwable) {
+            afd.closeQuietly()
+            throw throwable
+        }
         return SourceFetchResult(
             source = ImageSource(
-                source = afd.createInputStream().source().buffer(),
+                source = inputStream.source().buffer(),
                 fileSystem = options.fileSystem,
                 metadata = ContentMetadata(data, afd),
             ),
-            mimeType = contentResolver.getType(androidUri),
+            mimeType = mimeType,
             dataSource = DataSource.DISK,
         )
     }
