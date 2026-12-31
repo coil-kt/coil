@@ -367,4 +367,18 @@ class UriTest {
         assertEquals(uri.separator, modifiedUri.separator)
         assertEquals("https://localhost/test?q=2", modifiedUri.toString())
     }
+
+    @Test
+    fun nonAsciiCharactersArePreservedWhenPercentDecoding() {
+        val uri = "file:///Cámara%20nueva/上海%20😀.jpg".toUri(separator = "/")
+        assertEquals("/Cámara nueva/上海 😀.jpg", uri.path)
+        assertEquals("/Cámara nueva/上海 😀.jpg", uri.filePath)
+        assertEquals(listOf("Cámara nueva", "上海 😀.jpg"), uri.pathSegments)
+    }
+
+    @Test
+    fun nonAsciiCharactersArePreservedWithInvalidPercentEncoding() {
+        val uri = "file:///100%/Cámara%2/foto%20ñ%".toUri(separator = "/")
+        assertEquals("/100%/Cámara%2/foto ñ%", uri.path)
+    }
 }

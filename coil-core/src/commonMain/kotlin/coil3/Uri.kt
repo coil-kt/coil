@@ -305,60 +305,35 @@ private fun parseUri(
         fragment = data.substring(fragmentStartIndex, data.length)
     }
 
-    val maxLength = maxOf(
-        0,
-        maxOf(
-            scheme.length,
-            authority.length,
-            maxOf(
-                path.length,
-                query.length,
-                fragment.length,
-            ),
-        ) - 2,
-    )
-    val bytes = ByteArray(maxLength)
     return Uri(
         data = data,
         separator = separator,
-        scheme = scheme?.percentDecode(bytes),
-        authority = authority?.percentDecode(bytes),
-        path = path?.percentDecode(bytes),
-        query = query?.percentDecode(bytes),
-        fragment = fragment?.percentDecode(bytes),
+        scheme = scheme?.percentDecode(),
+        authority = authority?.percentDecode(),
+        path = path?.percentDecode(),
+        query = query?.percentDecode(),
+        fragment = fragment?.percentDecode(),
     )
 }
 
-private fun String.percentDecode(bytes: ByteArray): String {
+private fun String.percentDecode(): String {
+    // Fast path: the string doesn't have any encoded characters.
+    if ('%' !in this) return this
+
+    // Decode the UTF-8 bytes in place as the decoded string is never longer than the original.
+    val bytes = encodeToByteArray()
     var size = 0
     var index = 0
-    val length = length
-    val searchLength = maxOf(0, length - 2)
-
-    while (true) {
-        if (index >= searchLength) {
-            if (index == size) {
-                // Fast path: the string doesn't have any encoded characters.
-                return this
-            } else if (index >= length) {
-                // Slow path: decode the byte array.
-                return bytes.decodeToString(endIndex = size)
-            }
-        } else if (get(index) == '%') {
-            try {
-                val hex = substring(index + 1, index + 3)
-                bytes[size] = hex.toInt(16).toByte()
-                size++
+    while (index < bytes.size) {
+        if (bytes[index] == '%'.code.toByte() && index + 2 < bytes.size) {
+            val value = bytes.decodeToString(index + 1, index + 3).toIntOrNull(16)
+            if (value != null) {
+                bytes[size++] = value.toByte()
                 index += 3
                 continue
-            } catch (_: NumberFormatException) {}
+            }
         }
-
-        bytes[size] = get(index).code.toByte()
-        size++
-        index++
+        bytes[size++] = bytes[index++]
     }
+    return if (size == bytes.size) this else bytes.decodeToString(endIndex = size)
 }
-
-private val String?.length: Int
-    get() = this?.length ?: 0
