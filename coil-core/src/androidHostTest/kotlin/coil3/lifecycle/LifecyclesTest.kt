@@ -54,6 +54,33 @@ class LifecyclesTest : RobolectricTest() {
     }
 
     @Test
+    fun `already destroyed lifecycle cancels without waiting for start`() = runTest(testDispatcher) {
+        lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+
+        val job = launch { lifecycle.awaitStarted() }
+        try {
+            assertTrue(job.isCancelled)
+            assertEquals(0, lifecycle.observerCount)
+        } finally {
+            job.cancel()
+        }
+    }
+
+    @Test
+    fun `destroying lifecycle cancels waiter`() = runTest(testDispatcher) {
+        lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        val job = launch { lifecycle.awaitStarted() }
+        try {
+            lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+            assertTrue(job.isCancelled)
+            assertEquals(0, lifecycle.observerCount)
+        } finally {
+            job.cancel()
+        }
+    }
+
+    @Test
     fun `observer is removed if cancelled`() = runTest(testDispatcher) {
         assertEquals(0, lifecycle.observerCount)
 
