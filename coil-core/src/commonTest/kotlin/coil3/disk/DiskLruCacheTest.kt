@@ -21,6 +21,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -80,6 +81,37 @@ class DiskLruCacheTest {
     fun emptyCache() {
         cache.close()
         assertJournalEquals()
+    }
+
+    @Test
+    fun readingSizeCannotOpenJournalAfterShutdown() {
+        cache.close()
+        val unopened = DiskLruCache(fileSystem, cacheDir, dispatcher, Long.MAX_VALUE, 100, 2)
+        unopened.close()
+        assertFailsWith<IllegalStateException> { unopened.size() }
+        (fileSystem.delegate as FakeFileSystem).checkNoOpenFiles()
+    }
+
+    @Test
+    fun failedInitializationClosesJournal() {
+        cache.close()
+        createJournal("DIRTY a")
+        fileSystem.write(cacheDir / "a.0.tmp") { writeUtf8("incomplete") }
+        fileSystem.setFaultyDelete(cacheDir / "a.0.tmp", true)
+
+        assertFailsWith<IOException> { createNewCache() }
+        (fileSystem.delegate as FakeFileSystem).checkNoOpenFiles()
+    }
+
+    @Test
+    fun failedTrimDuringCloseStillClosesJournal() {
+        cache.close()
+        createNewCache(1)
+        set("a", "aa", "aa")
+        fileSystem.setFaultyDelete(cacheDir / "a.0", true)
+
+        assertFailsWith<IOException> { cache.close() }
+        (fileSystem.delegate as FakeFileSystem).checkNoOpenFiles()
     }
 
     @Test

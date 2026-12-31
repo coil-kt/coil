@@ -14,6 +14,9 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import okio.Buffer
 import okio.ByteString.Companion.toByteString
+import okio.FileSystem
+import okio.Path
+import okio.buffer
 import okio.fakefilesystem.FakeFileSystem
 
 class NetworkFetcherTest : RobolectricTest() {
@@ -81,6 +84,114 @@ class NetworkFetcherTest : RobolectricTest() {
         val exception = assertFailsWith<HttpException> { fetcher.fetch() }
         assertEquals(503, exception.response.code)
         assertEquals(2, client.requests.size)
+    }
+
+    @Test
+    fun replacementResponseBodyIsClosedAfterCaching() = runTestAsync {
+        val url = "https://example.com/image.jpg"
+        val fileSystem = FakeFileSystem()
+        val diskCache = DiskCache.Builder()
+            .directory(fileSystem.workingDirectory / "cache")
+            .fileSystem(fileSystem)
+            .build()
+        val file = fileSystem.workingDirectory / "replacement"
+        fileSystem.write(file) { writeUtf8("replacement") }
+        val strategy = object : CacheStrategy by CacheStrategy.DEFAULT {
+            override suspend fun write(
+                cacheResponse: NetworkResponse?,
+                networkRequest: NetworkRequest,
+                networkResponse: NetworkResponse,
+                options: Options,
+            ): CacheStrategy.WriteResult {
+                val body = NetworkResponseBody(fileSystem.source(file).buffer())
+                return CacheStrategy.WriteResult(networkResponse.copy(body = body))
+            }
+        }
+        val fetcher = newFetcher(url, diskCache, strategy)
+
+        val result = assertIs<SourceFetchResult>(fetcher.fetch())
+        assertEquals("replacement", result.source.use { it.source().readUtf8() })
+        diskCache.shutdown()
+        fileSystem.checkNoOpenFiles()
+    }
+
+    @Test
+    fun replacementResponseBodyIsClosedOnCacheHit() = runTestAsync {
+        val url = "https://example.com/image.jpg"
+        val fileSystem = FakeFileSystem()
+        val diskCache = DiskCache.Builder()
+            .directory(fileSystem.workingDirectory / "cache")
+            .fileSystem(fileSystem)
+            .build()
+        val file = fileSystem.workingDirectory / "replacement"
+        fileSystem.write(file) { writeUtf8("replacement") }
+        val editor = diskCache.openEditor(url)!!
+        fileSystem.write(editor.metadata) { CacheNetworkResponse.writeTo(NetworkResponse(), this) }
+        fileSystem.write(editor.data) { writeUtf8("cached") }
+        editor.commit()
+        val strategy = object : CacheStrategy by CacheStrategy.DEFAULT {
+            override suspend fun read(
+                cacheResponse: NetworkResponse,
+                networkRequest: NetworkRequest,
+                options: Options,
+            ): CacheStrategy.ReadResult {
+                val body = NetworkResponseBody(fileSystem.source(file).buffer())
+                return CacheStrategy.ReadResult(cacheResponse.copy(body = body))
+            }
+        }
+        val fetcher = newFetcher(url, diskCache, strategy)
+
+        val result = assertIs<SourceFetchResult>(fetcher.fetch())
+        assertEquals("cached", result.source.use { it.source().readUtf8() })
+        diskCache.shutdown()
+        fileSystem.checkNoOpenFiles()
+    }
+
+    @Test
+    fun snapshotIsClosedWhenCacheStrategyThrowsAnError() = runTestAsync {
+        val url = "https://example.com/image.jpg"
+        val fileSystem = FakeFileSystem()
+        val diskCache = DiskCache.Builder()
+            .directory(fileSystem.workingDirectory)
+            .fileSystem(fileSystem)
+            .build()
+        val editor = diskCache.openEditor(url)!!
+        fileSystem.write(editor.metadata) { CacheNetworkResponse.writeTo(NetworkResponse(), this) }
+        editor.commit()
+        val strategy = object : CacheStrategy by CacheStrategy.DEFAULT {
+            override suspend fun read(
+                cacheResponse: NetworkResponse,
+                networkRequest: NetworkRequest,
+                options: Options,
+            ): CacheStrategy.ReadResult = throw AssertionError("read failed")
+        }
+        val fetcher = newFetcher(url, diskCache, strategy)
+
+        assertFailsWith<AssertionError> { fetcher.fetch() }
+        assertNotNull(diskCache.openEditor(url)).abort()
+        diskCache.shutdown()
+        fileSystem.checkNoOpenFiles()
+    }
+
+    @Test
+    fun diskCacheEditorIsReleasedWhenWritingThrowsAnError() = runTestAsync {
+        val url = "https://example.com/image.jpg"
+        val fileSystem = FakeFileSystem()
+        val diskCache = DiskCache.Builder()
+            .directory(fileSystem.workingDirectory)
+            .fileSystem(fileSystem)
+            .build()
+        val body = object : NetworkResponseBody by NetworkResponseBody(Buffer()) {
+            override suspend fun writeTo(fileSystem: FileSystem, path: Path) {
+                throw AssertionError("write failed")
+            }
+        }
+        val fetcher = newFetcher(url, diskCache, body = body)
+
+        assertFailsWith<AssertionError> { fetcher.fetch() }
+        assertNotNull(diskCache.openEditor(url)).abort()
+        diskCache.shutdown()
+        fileSystem.checkNoOpenFiles()
     }
 
     @Test
@@ -351,6 +462,21 @@ class NetworkFetcherTest : RobolectricTest() {
         diskCache.shutdown()
         fileSystem.checkNoOpenFiles()
     }
+
+    private fun newFetcher(
+        url: String,
+        diskCache: DiskCache,
+        strategy: CacheStrategy = CacheStrategy.DEFAULT,
+        body: NetworkResponseBody? = null,
+    ) = NetworkFetcher(
+        url = url,
+        options = Options(context),
+        networkClient = lazyOf(FakeNetworkClient { NetworkResponse(body = body) }),
+        diskCache = lazyOf(diskCache),
+        cacheStrategy = lazyOf(strategy),
+        connectivityChecker = lazyOf(ConnectivityChecker.ONLINE),
+        concurrentRequestStrategy = lazyOf(ConcurrentRequestStrategy.UNCOORDINATED),
+    )
 
     class FakeNetworkClient(
         private val respond: suspend (NetworkRequest) -> NetworkResponse,

@@ -83,6 +83,9 @@ class NetworkFetcher(
                 if (cacheResponse != null) {
                     readResult = cacheStrategy.value.read(cacheResponse, newRequest(), options)
                     if (readResult.response != null) {
+                        // The snapshot supplies the image data. Release any extra body.
+                        readResult.response.body?.closeQuietly()
+
                         // Only enforce the failure code check when the strategy opts to use the
                         // cached response. This lets cache-aware strategies (e.g. cache-control)
                         // issue a fresh request when a cached failure (e.g. 404) has expired.
@@ -147,7 +150,7 @@ class NetworkFetcher(
             }
 
             return fetchResult
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             snapshot?.closeQuietly()
             throw e
         }
@@ -189,24 +192,28 @@ class NetworkFetcher(
             return null
         }
 
-        // Open a new editor. Return null if we're unable to write to this entry.
-        val editor = if (snapshot != null) {
-            snapshot.closeAndOpenEditor()
-        } else {
-            diskCache.value?.openEditor(diskCacheKey)
-        } ?: return null
-
-        // Write the network request metadata and the network response body to disk.
+        val body = modifiedNetworkResponse.body
+        var editor: DiskCache.Editor? = null
         try {
-            fileSystem.write(editor.metadata) {
-                CacheNetworkResponse.writeTo(modifiedNetworkResponse, this)
+            try {
+                editor = if (snapshot != null) {
+                    snapshot.closeAndOpenEditor()
+                } else {
+                    diskCache.value?.openEditor(diskCacheKey)
+                } ?: return null
+
+                fileSystem.write(editor.metadata) {
+                    CacheNetworkResponse.writeTo(modifiedNetworkResponse, this)
+                }
+                body?.writeTo(fileSystem, editor.data)
+            } finally {
+                // The network client only owns the original response body.
+                if (body !== networkResponse.body) body?.closeQuietly()
             }
-            modifiedNetworkResponse.body?.writeTo(fileSystem, editor.data)
             return editor.commitAndOpenSnapshot()
-        } catch (e: Exception) {
-            editor.abortQuietly()
+        } catch (e: Throwable) {
+            editor?.abortQuietly()
             networkResponse.body?.closeQuietly()
-            modifiedNetworkResponse.body?.closeQuietly()
             throw e
         }
     }

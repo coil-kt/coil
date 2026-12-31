@@ -166,6 +166,7 @@ internal class DiskLruCache(
 
     fun initialize(): Unit = synchronized(lock) {
         if (initialized) return
+        checkNotClosed()
 
         // If a temporary file exists, delete it.
         fileSystem.delete(journalFileTmp)
@@ -183,8 +184,13 @@ internal class DiskLruCache(
         // Prefer to pick up where we left off.
         if (fileSystem.exists(journalFile)) {
             try {
-                readJournal()
+                val rebuildJournal = readJournal()
                 processJournal()
+                if (rebuildJournal) {
+                    writeJournal()
+                } else {
+                    journalWriter = newJournalWriter()
+                }
                 initialized = true
                 return
             } catch (_: IOException) {
@@ -208,8 +214,8 @@ internal class DiskLruCache(
     /**
      * Reads the journal and initializes [lruEntries].
      */
-    private fun readJournal() {
-        fileSystem.read(journalFile) {
+    private fun readJournal(): Boolean {
+        return fileSystem.read(journalFile) {
             val magic = readUtf8LineStrict()
             val version = readUtf8LineStrict()
             val appVersionString = readUtf8LineStrict()
@@ -241,11 +247,7 @@ internal class DiskLruCache(
             operationsSinceRewrite = lineCount - lruEntries.size
 
             // If we ended on a truncated line, rebuild the journal before appending to it.
-            if (!exhausted()) {
-                writeJournal()
-            } else {
-                journalWriter = newJournalWriter()
-            }
+            !exhausted()
         }
     }
 
@@ -589,11 +591,14 @@ internal class DiskLruCache(
             entry.currentEditor?.detach()
         }
 
-        trimToSize()
-        cleanupScope.cancel()
-        journalWriter!!.close()
-        journalWriter = null
-        closed = true
+        try {
+            trimToSize()
+        } finally {
+            cleanupScope.cancel()
+            closed = true
+            journalWriter!!.close()
+            journalWriter = null
+        }
     }
 
     fun flush(): Unit = synchronized(lock) {
